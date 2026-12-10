@@ -1,0 +1,148 @@
+{
+  "patch": "19.1",
+  "snapshot": "metatft-19-2026-12-10.json",
+  "snapshot_sha256": "0703144c93265c511c8f3c2b60acdee7e4eab1ecb0353e4e48c429c117bda9c3",
+  "source": "data/sources/patch-19.1.md",
+  "authority": "https://teamfighttactics.leagueoflegends.com/en-us/news/game-updates/teamfight-tactics-patch-19-1/",
+  "trait_curves": {
+    "DA_KDA19": {
+      "ManaReduction": [
+        [
+          1,
+          0.08
+        ]
+      ]
+    },
+    "DA_Garen19_UniqueTrait": {
+      "UniqueTrait_ShieldDuration": [
+        [
+          1,
+          4
+        ],
+        [
+          4,
+          4
+        ]
+      ],
+      "UniqueTrait_PercentHealShieldRepeat": [
+        [
+          1,
+          0.4
+        ],
+        [
+          4,
+          0.4
+        ]
+      ]
+    },
+    "DA_Illbeats19": {
+      "Remix": [
+        [
+          1,
+          10
+        ],
+        [
+          2,
+          16
+        ],
+        [
+          3,
+          18
+        ]
+      ],
+      "StatMult": [
+        [
+          1,
+          1
+        ],
+        [
+          2,
+          1
+        ],
+        [
+          3,
+          1.5
+        ]
+      ]
+    },
+    "DA_IonicSpark19": {
+      "PersonalGiftAD": [
+        [
+          0,
+          0.25
+        ],
+        [
+          4,
+          0.25
+        ]
+      ],
+      "PersonalGiftAP": [
+        [
+          0,
+          0.25
+        ],
+        [
+          4,
+          0.25
+        ]
+      ]
+    },
+    "DA_Pentakill19": {
+      "ADAP": [
+        [
+          0,
+          0
+        ],
+        [
+          1,
+          0.15
+        ],
+        [
+          2,
+          0.35
+        ],
+        [
+          3,
+          0.4
+        ],
+        [
+          7,
+          0.4
+        ]
+      ]
+    }
+  },
+  "traits": {
+    "Collab": "Rewards have lower value on stages 3–5 and give fewer 3-costs on stages 3–4."
+  },
+  "champions": {
+    "Ahri": "Foxfire is 27/40 AP at 1/2 stars.",
+    "Akali (True Damage)": "Single-target damage is 550/835 AP at 1/2 stars and in-spell Durability is 30%.",
+    "Aphelios": "Mana is 50/180 and Chakram damage is 9/14 AD at 1/2 stars.",
+    "Garen": "Synthwave converts 40% of healing and shielding into a 4-second shield.",
+    "Gwen": "Split spell damage is 870/1375 AP at 1/2 stars.",
+    "Illaoi": "Base Fame per cast is 3 and the upgrade needs 175 Fame.",
+    "Kai'Sa": "Spell damage is 35/53/85 AD.",
+    "Kayle": "Bonus damage per sword is 45/68 AP at 1/2 stars.",
+    "Lee Sin": "1300 HP, 200/320 base spell AD at 1/2 stars and 225% base damage on the third strike.",
+    "Mordekaiser": "1250 HP and 315/500 slam AP at 1/2 stars.",
+    "Seraphine": "1160 AP on the 3-star spell.",
+    "Smeech": "225/350 area damage and 200/300 single-target damage at 1/2 stars (AD).",
+    "Sona": "K/DA mana regen per 3 is 22, and total mana is 240.",
+    "Twisted Fate": "Four of a kind now pays one 4-cost plus one 3-cost, or 6 gold.",
+    "Vayne": "Damage reduction is 40%.",
+    "Wukong": "Heals for 400/500 AP at 1/2 stars.",
+    "Yone": "Primary target share 60%, small strike 42/63 AD/AP, final strike 235/350 AD or AP. Heartsteel Bias armor penetration 30%.",
+    "Zeri": "Spell armor penetration is 35%."
+  },
+  "items": {
+    "The Collector": "Gold chance is 25%.",
+    "Prodigy Emblem": "Mana per 1% HP is 15.",
+    "Radiant Titan's Resolve": "Full stacks grant 30% maximum Health.",
+    "Radiant Sterak's Gage": "Decays over 6 seconds."
+  },
+  "augments": {
+    "Lifeguard on Duty": "Passive AD per second is 9%.",
+    "Heartsteel Prismatic Tour": "Mitigate 130,000, deal 125,000 physical damage and 75,000 magic damage."
+  }
+}

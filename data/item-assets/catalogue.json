@@ -1,0 +1,2673 @@
+{
+  "set": 19,
+  "source": "metatft-19-2026-12-10.json",
+  "items": [
+    {
+      "name": "Ability Power Booster",
+      "api_name": "DA_AbilityBooster18",
+      "category": "consumable",
+      "components": [],
+      "tags": [
+        "Consumable",
+        "Item.Equippable.Consumable.StatBoost"
+      ],
+      "path": "t_abilitybooster.png",
+      "url": "https://cdn.metatft.com/file/metatft/items/t_abilitybooster.png",
+      "sha256": "f6629dc2eef5a6cfe4788aaac957f67bc797d696997cba0c975c261bd1f280bd"
+    },
+    {
+      "name": "Adaptive Helm",
+      "api_name": "DA_AdaptiveHelm",
+      "category": "completed",
+      "components": [
+        "Tear Of The Goddess",
+        "Negatron Cloak"
+      ],
+      "tags": [
+        "Item.Equippable.Item.Craftable",
+        "Item.Equippable.Category.Magic",
+        "Item.Equippable.Category.Tank",
+        "Item.Equippable.Provides.Resource.Mana"
+      ],
+      "path": "t_adaptivehelm.png",
+      "url": "https://cdn.metatft.com/file/metatft/items/t_adaptivehelm.png",
+      "sha256": "60918c6242eca25c574e93474cf36f31d16af824d658929191db5611f2943b11"
+    },
+    {
+      "name": "Aegis of Dawn",
+      "api_name": "DA_Artifact_AegisOfDawn",
+      "category": "artifact",
+      "components": [],
+      "tags": [
+        "Artifact",
+        "Item.Equippable.Item.Artifact"
+      ],
+      "path": "t_artifact_aegisofdawn.png",
+      "url": "https://cdn.metatft.com/file/metatft/items/t_artifact_aegisofdawn.png",
+      "sha256": "6a3b29ef9387cc87f18ee39126e32ab1d9ee99b343a7fbc131c9a6b09e9b3828"
+    },
+    {
+      "name": "Aegis of Dusk",
+      "api_name": "DA_Artifact_AegisOfDusk",
+      "category": "artifact",
+      "components": [],
+      "tags": [
+        "Artifact",
+        "Item.Equippable.Item.Artifact"
+      ],
+      "path": "t_artifact_aegisofdusk.png",
+      "url": "https://cdn.metatft.com/file/metatft/items/t_artifact_aegisofdusk.png",
+      "sha256": "7df4a0a5e3a57ce6532e7c9334c4ce7908b8e1f9103985a62916bca670dd93e4"
+    },
+    {
+      "name": "Arcanist Emblem",
+      "api_name": "DA_Arcanist19_Emblem",
+      "category": "emblem",
+      "components": [
+        "Frying Pan",
+        "Needlessly Large Rod"
+      ],
+      "tags": [
+        "Emblem",
+        "Item.Equippable.Item.Craftable",
+        "Item.Equippable.Item.Emblem"
+      ],
+      "path": "t_arcanist19_emblem.png",
+      "url": "https://cdn.metatft.com/file/metatft/items/t_arcanist19_emblem.png",
+      "sha256": "7b1337bc1a52f44279d6cb70547b7aa49b06c0980f5e143971a5b7b5f040488a"
+    },
+    {
+      "name": "Archangel's Staff",
+      "api_name": "DA_ArchangelsStaff",
+      "category": "completed",
+      "components": [
+        "Needlessly Large Rod",
+        "Tear Of The Goddess"
+      ],
+      "tags": [
+        "Item.Equippable.Item.Craftable",
+        "Item.Equippable.Item.Stacking",
+        "Item.Equippable.Category.Magic",
+        "Item.Equippable.Provides.Resource.Mana"
+      ],
+      "path": "t_archangelsstaff.png",
+      "url": "https://cdn.metatft.com/file/metatft/items/t_archangelsstaff.png",
+      "sha256": "46b90b320e40380160ed854c9828fa4de8e62999a8e242b450dd1a39e241ad72"
+    },
+    {
+      "name": "Armor and Magic Resist Booster",
+      "api_name": "DA_ArmorMRBooster18",
+      "category": "consumable",
+      "components": [],
+      "tags": [
+        "Consumable",
+        "Item.Equippable.Consumable.StatBoost"
+      ],
+      "path": "t_armormrbooster.png",
+      "url": "https://cdn.metatft.com/file/metatft/items/t_armormrbooster.png",
+      "sha256": "e4e42ac82950bde56e26b8519bb583ad69e8852d9c6cb8a43226ca3a1c7eac9e"
+    },
+    {
+      "name": "Attack Damage Booster",
+      "api_name": "DA_AttackBooster18",
+      "category": "consumable",
+      "components": [],
+      "tags": [
+        "Consumable",
+        "Item.Equippable.Consumable.StatBoost"
+      ],
+      "path": "t_attackbooster.png",
+      "url": "https://cdn.metatft.com/file/metatft/items/t_attackbooster.png",
+      "sha256": "ee7e01313e1e257f3e1934d1f27d1fdb99243a22b83fc3ab84b673d737d556a0"
+    },
+    {
+      "name": "Attack Speed Booster",
+      "api_name": "DA_SpeedBooster18",
+      "category": "consumable",
+      "components": [],
+      "tags": [
+        "Consumable",
+        "Item.Equippable.Consumable.StatBoost"
+      ],
+      "path": "t_speedbooster.png",
+      "url": "https://cdn.metatft.com/file/metatft/items/t_speedbooster.png",
+      "sha256": "154a96a017cc7c4c45bf72363731275a2c71b9f969383678d010cf7fd031f61d"
+    },
+    {
+      "name": "B.F. Sword",
+      "api_name": "DA_Component_BFSword",
+      "category": "component",
+      "components": [],
+      "tags": [
+        "Component",
+        "Item.Equippable.Item.Component"
+      ],
+      "path": "t_component_bfsword.png",
+      "url": "https://cdn.metatft.com/file/metatft/items/t_component_bfsword.png",
+      "sha256": "04540410d349bd9ab3d9107204b2d2e1ac7cb35ce9bfc3cbf250dd7872232e7b"
+    },
+    {
+      "name": "Bard's Horn of the Traveler",
+      "api_name": "DA_Bard19_UniqueItem",
+      "category": "special",
+      "components": [],
+      "tags": [
+        "Item.Equippable.Item.Set19.BardUnique",
+        "Item.Equippable.CantReforge",
+        "Item.Equippable.SlamminExclude"
+      ],
+      "path": "t_bard19_uniqueitemicon.png",
+      "url": "https://cdn.metatft.com/file/metatft/items/t_bard19_uniqueitemicon.png",
+      "sha256": "0f818a95b7100eea5d23cc9f4c14992275a67493a2e6bd79e9bc43431814e687"
+    },
+    {
+      "name": "Beach Pop Emblem",
+      "api_name": "DA_Oceansong19_Emblem",
+      "category": "emblem",
+      "components": [
+        "Spatula",
+        "Tear Of The Goddess"
+      ],
+      "tags": [
+        "Emblem",
+        "Item.Equippable.Item.Craftable",
+        "Item.Equippable.Item.Emblem"
+      ],
+      "path": "t_oceansong19_emblem.png",
+      "url": "https://cdn.metatft.com/file/metatft/items/t_oceansong19_emblem.png",
+      "sha256": "8d9a4cbc1ac8d922b0015a7f3f855981c17be04ce25a58d515efc99d005a03d6"
+    },
+    {
+      "name": "Bias Selector #1",
+      "api_name": "TFT19_Heartsteel19_Selector1",
+      "category": "special",
+      "components": [],
+      "tags": [
+        "Item.Equippable.CantBeCombined",
+        "Item.Equippable.CantReforge",
+        "Item.Equippable.Reusable"
+      ],
+      "path": "t_heartsteel19_selector1.png",
+      "url": "https://cdn.metatft.com/file/metatft/items/t_heartsteel19_selector1.png",
+      "sha256": "88d8a0d55f7d8a678be419c20d03f3269d47ea185d5476afa48ea77378c8e5d5"
+    },
+    {
+      "name": "Bias Selector #2",
+      "api_name": "TFT19_Heartsteel19_Selector2",
+      "category": "special",
+      "components": [],
+      "tags": [
+        "Item.Equippable.CantBeCombined",
+        "Item.Equippable.CantReforge",
+        "Item.Equippable.Reusable"
+      ],
+      "path": "t_heartsteel19_selector2.png",
+      "url": "https://cdn.metatft.com/file/metatft/items/t_heartsteel19_selector2.png",
+      "sha256": "faa6a3773dc5251b51c2bbf275f20eacf066dd0594b437aa60b6cb932c95e958"
+    },
+    {
+      "name": "Blighting Jewel",
+      "api_name": "DA_Artifact_BlightingJewel",
+      "category": "artifact",
+      "components": [],
+      "tags": [
+        "Artifact",
+        "Item.Equippable.Item.Artifact"
+      ],
+      "path": "t_artifact_blightingjewel.png",
+      "url": "https://cdn.metatft.com/file/metatft/items/t_artifact_blightingjewel.png",
+      "sha256": "715eef99315e7b53781e60ce56cf3b2e150c21aad53bdcf4a0b2c82620fa8e5c"
+    },
+    {
+      "name": "Bloodthirster",
+      "api_name": "DA_Bloodthirster",
+      "category": "completed",
+      "components": [
+        "B.F. Sword",
+        "Negatron Cloak"
+      ],
+      "tags": [
+        "Item.Equippable.Item.Craftable",
+        "Item.Equippable.Category.Attack"
+      ],
+      "path": "t_bloodthirster.png",
+      "url": "https://cdn.metatft.com/file/metatft/items/t_bloodthirster.png",
+      "sha256": "06e6831fafae4271b7482f5b774867f3f10cdda1363cc0fce8693a5958fa6d7e"
+    },
+    {
+      "name": "Blue Buff",
+      "api_name": "DA_BlueBuff",
+      "category": "completed",
+      "components": [
+        "Tear Of The Goddess",
+        "Tear Of The Goddess"
+      ],
+      "tags": [
+        "Item.Equippable.Item.Craftable",
+        "Item.Equippable.Category.Magic",
+        "Item.Equippable.Provides.Resource.Mana"
+      ],
+      "path": "t_bluebuff.png",
+      "url": "https://cdn.metatft.com/file/metatft/items/t_bluebuff.png",
+      "sha256": "51e0faa41c4b9ee18de0048fa772c25824b725f51ca205b1cd92d8286839515d"
+    },
+    {
+      "name": "Bodyguard Emblem",
+      "api_name": "DA_Bodyguard19_Emblem",
+      "category": "emblem",
+      "components": [
+        "Frying Pan",
+        "Chain Vest"
+      ],
+      "tags": [
+        "Emblem",
+        "Item.Equippable.Item.Craftable",
+        "Item.Equippable.Item.Emblem",
+        "Item.Equippable.WeStickTogetherBanned"
+      ],
+      "path": "t_bodyguard_emblem.png",
+      "url": "https://cdn.metatft.com/file/metatft/items/t_bodyguard_emblem.png",
+      "sha256": "cd965632b74cf4dc9e8c177162fad9896a7b00918c72e6894f31127c01491752"
+    },
+    {
+      "name": "Bramble Vest",
+      "api_name": "DA_BrambleVest",
+      "category": "completed",
+      "components": [
+        "Chain Vest",
+        "Chain Vest"
+      ],
+      "tags": [
+        "Item.Equippable.Item.Craftable",
+        "Item.Equippable.Category.Tank"
+      ],
+      "path": "t_bramblevest.png",
+      "url": "https://cdn.metatft.com/file/metatft/items/t_bramblevest.png",
+      "sha256": "3522a8fe484387a8b1d301531c22470397058f77d9b006418747924ab60f79d8"
+    },
+    {
+      "name": "Cappa Juice",
+      "api_name": "DA_Artifact_CappaJuice",
+      "category": "artifact",
+      "components": [],
+      "tags": [
+        "Artifact",
+        "Item.Equippable.Item.Artifact",
+        "Item.Equippable.Item.Stacking"
+      ],
+      "path": "t_item_artifact_cappajuice.png",
+      "url": "https://cdn.metatft.com/file/metatft/items/t_item_artifact_cappajuice.png",
+      "sha256": "7d8b3b5d5fc1f3aa56497a6a90d546113a7b791d87d9f8af34dbb723d5681397"
+    },
+    {
+      "name": "Chain Vest",
+      "api_name": "DA_Component_ChainVest",
+      "category": "component",
+      "components": [],
+      "tags": [
+        "Component",
+        "Item.Equippable.Item.Component"
+      ],
+      "path": "t_component_chainvest.png",
+      "url": "https://cdn.metatft.com/file/metatft/items/t_component_chainvest.png",
+      "sha256": "150dc354d131da508672028d9ee14ffa952e55762fed768effa56b43a9f602e9"
+    },
+    {
+      "name": "Chalice of Power",
+      "api_name": "DA_ChaliceOfPower",
+      "category": "support",
+      "components": [],
+      "tags": [
+        "Item.Equippable.Item.Support",
+        "Item.Equippable.CantReforge"
+      ],
+      "path": "t_chaliceofpower.png",
+      "url": "https://cdn.metatft.com/file/metatft/items/t_chaliceofpower.png",
+      "sha256": "a900d927fde2344ec5de4f60ad4d9b30016df0ed773529831df62aa25e169d96"
+    },
+    {
+      "name": "Champion Duplicator",
+      "api_name": "DA_Consumable_ChampionDuplicator",
+      "category": "consumable",
+      "components": [],
+      "tags": [
+        "Consumable",
+        "Item.Equippable.Consumable",
+        "Item.Equippable.Item.Duplicator"
+      ],
+      "path": "t_consumable_championduplicator.png",
+      "url": "https://cdn.metatft.com/file/metatft/items/t_consumable_championduplicator.png",
+      "sha256": "90720d5e88ac66b83411c4d7a4955a027b21ce707b2e02830d1c3db5c0d336d8"
+    },
+    {
+      "name": "Choreographer Emblem",
+      "api_name": "DA_Choreographer19_Emblem",
+      "category": "emblem",
+      "components": [],
+      "tags": [
+        "Emblem",
+        "Item.Equippable.Item.Emblem.Elusive"
+      ],
+      "path": "t_choreographer19_emblem.png",
+      "url": "https://cdn.metatft.com/file/metatft/items/t_choreographer19_emblem.png",
+      "sha256": "3016db1ac4d2f19645fbee9be5b77251f3fa3c280e5b8d4ede7e177471c917cc"
+    },
+    {
+      "name": "Classical Emblem",
+      "api_name": "DA_Virtuosos19_Emblem",
+      "category": "emblem",
+      "components": [
+        "Spatula",
+        "Recurve Bow"
+      ],
+      "tags": [
+        "Emblem",
+        "Item.Equippable.Item.Craftable",
+        "Item.Equippable.Item.Emblem"
+      ],
+      "path": "t_virtuosos19_emblem.png",
+      "url": "https://cdn.metatft.com/file/metatft/items/t_virtuosos19_emblem.png",
+      "sha256": "0e8bbbaa9919e6e5f29a599cdc85b91d5c3454b906a7d4821876aac69b6e2b7d"
+    },
+    {
+      "name": "Crownguard",
+      "api_name": "DA_Crownguard",
+      "category": "completed",
+      "components": [
+        "Needlessly Large Rod",
+        "Chain Vest"
+      ],
+      "tags": [
+        "Item.Equippable.Item.Craftable",
+        "Item.Equippable.Category.Tank"
+      ],
+      "path": "t_crownguard.png",
+      "url": "https://cdn.metatft.com/file/metatft/items/t_crownguard.png",
+      "sha256": "6a83b450a4dd182c82aafbdec0911fba385843b34241cb66397003da97b78863"
+    },
+    {
+      "name": "Dawncore",
+      "api_name": "DA_Artifact_Dawncore",
+      "category": "artifact",
+      "components": [],
+      "tags": [
+        "Artifact",
+        "Item.Equippable.Item.Artifact"
+      ],
+      "path": "t_artifact_dawncore.png",
+      "url": "https://cdn.metatft.com/file/metatft/items/t_artifact_dawncore.png",
+      "sha256": "446a79028929849db2a3d09c11605d1847f2540400bec9f0197815ed925cac2a"
+    },
+    {
+      "name": "Death's Defiance",
+      "api_name": "DA_Artifact_DeathsDefiance",
+      "category": "artifact",
+      "components": [],
+      "tags": [
+        "Artifact",
+        "Item.Equippable.Item.Artifact"
+      ],
+      "path": "t_artifact_deathsdefiance.png",
+      "url": "https://cdn.metatft.com/file/metatft/items/t_artifact_deathsdefiance.png",
+      "sha256": "989b172a59e91578efc0473fbe138be57e32958df1b2d2ed974cf09b73f73076"
+    },
+    {
+      "name": "Deathblade",
+      "api_name": "DA_Deathblade",
+      "category": "completed",
+      "components": [
+        "B.F. Sword",
+        "B.F. Sword"
+      ],
+      "tags": [
+        "Item.Equippable.Item.Craftable",
+        "Item.Equippable.Category.Attack"
+      ],
+      "path": "t_deathblade.png",
+      "url": "https://cdn.metatft.com/file/metatft/items/t_deathblade.png",
+      "sha256": "731cbc69a4193b0a902355cf72f1f1815abe8756a5995b28d49391f47efda53c"
+    },
+    {
+      "name": "Dr. Mundo's Record Contract",
+      "api_name": "TFT19_MundoUnique_Contract",
+      "category": "consumable",
+      "components": [],
+      "tags": [
+        "Item.Equippable.Consumable",
+        "Item.Equippable.CantBeCombined",
+        "Item.Equippable.CantReforge"
+      ],
+      "path": "t_drmundounique_contracticon.png",
+      "url": "https://cdn.metatft.com/file/metatft/items/t_drmundounique_contracticon.png",
+      "sha256": "17c658d688fdc789b7e6829284d45dd749a09ddca19ea66037307cb15131482f"
+    },
+    {
+      "name": "Dragon's Claw",
+      "api_name": "DA_DragonsClaw",
+      "category": "completed",
+      "components": [
+        "Negatron Cloak",
+        "Negatron Cloak"
+      ],
+      "tags": [
+        "Item.Equippable.Item.Craftable",
+        "Item.Equippable.Category.Tank"
+      ],
+      "path": "t_dragonsclaw.png",
+      "url": "https://cdn.metatft.com/file/metatft/items/t_dragonsclaw.png",
+      "sha256": "9e6b7ae69e96d61d9fcac392d9a410d83bbcb242084e4869ca74149b0c5b0802"
+    },
+    {
+      "name": "Edge of Night",
+      "api_name": "DA_EdgeOfNight",
+      "category": "completed",
+      "components": [
+        "B.F. Sword",
+        "Chain Vest"
+      ],
+      "tags": [
+        "Item.Equippable.Item.Craftable",
+        "Item.Equippable.Category.Attack"
+      ],
+      "path": "t_edgeofnight.png",
+      "url": "https://cdn.metatft.com/file/metatft/items/t_edgeofnight.png",
+      "sha256": "c5e654093d858321ce293ba52b42d3443dfb04813d35e7dff846fd765a0e194c"
+    },
+    {
+      "name": "Encore",
+      "api_name": "DA_IonicSpark19_GreaterEncore",
+      "category": "consumable",
+      "components": [],
+      "tags": [
+        "Consumable",
+        "Item.Equippable.Consumable"
+      ],
+      "path": "t_ionicspark19_greaterencore.png",
+      "url": "https://cdn.metatft.com/file/metatft/items/t_ionicspark19_greaterencore.png",
+      "sha256": "a5cf8fbe104164a24b1d526ea5208f6f01cd68efdd076b705d805b597a19c695"
+    },
+    {
+      "name": "Energetic Charm",
+      "api_name": "DA_IonicSpark19_SmallASConsumable",
+      "category": "consumable",
+      "components": [],
+      "tags": [
+        "Consumable",
+        "Item.Equippable.Consumable.IonicSparkBoost.Small"
+      ],
+      "path": "t_ionicspark19_asitem_large.png",
+      "url": "https://cdn.metatft.com/file/metatft/items/t_ionicspark19_asitem_large.png",
+      "sha256": "758f2e6938b8e66f78000d319224aa133ec1ffd203870037e445265357f3ae92"
+    },
+    {
+      "name": "Eternal Pact",
+      "api_name": "DA_Artifact_EternalPact",
+      "category": "artifact",
+      "components": [],
+      "tags": [
+        "Artifact",
+        "Item.Equippable.Item.Artifact"
+      ],
+      "path": "t_artifact_eternalpact.png",
+      "url": "https://cdn.metatft.com/file/metatft/items/t_artifact_eternalpact.png",
+      "sha256": "72b3c31fc15da29b21ce6191bead51b9833115457fa27bfa9b29a2f05127c64a"
+    },
+    {
+      "name": "Evenshroud",
+      "api_name": "DA_Evenshroud",
+      "category": "completed",
+      "components": [
+        "Negatron Cloak",
+        "Giant's Belt"
+      ],
+      "tags": [
+        "Item.Equippable.Item.Craftable",
+        "Item.Equippable.Category.Tank"
+      ],
+      "path": "t_evenshroud.png",
+      "url": "https://cdn.metatft.com/file/metatft/items/t_evenshroud.png",
+      "sha256": "d5a476fd757dc4d15d714f0da7bd40966f49155ec6b852acca7d640ced99fdf5"
+    },
+    {
+      "name": "Fearless Charm",
+      "api_name": "DA_IonicSpark19_SmallADConsumable",
+      "category": "consumable",
+      "components": [],
+      "tags": [
+        "Consumable",
+        "Item.Equippable.Consumable.IonicSparkBoost.Small"
+      ],
+      "path": "t_ionicspark19_critem_large.png",
+      "url": "https://cdn.metatft.com/file/metatft/items/t_ionicspark19_critem_large.png",
+      "sha256": "cea2d8be6aedb7784906b73312679a8f36d14469ff1c986e01c639c87a76b910"
+    },
+    {
+      "name": "Fishbones",
+      "api_name": "DA_Artifact_Fishbones",
+      "category": "artifact",
+      "components": [],
+      "tags": [
+        "Artifact",
+        "Item.Equippable.Item.Artifact"
+      ],
+      "path": "t_artifact_fishbones.png",
+      "url": "https://cdn.metatft.com/file/metatft/items/t_artifact_fishbones.png",
+      "sha256": "1f650d95abc4a91419c7358c113cd223ca28d7370c7ddc5856584854be8d1a95"
+    },
+    {
+      "name": "Flickerblades",
+      "api_name": "DA_Artifact_NavoriFlickerblade",
+      "category": "artifact",
+      "components": [],
+      "tags": [
+        "Artifact",
+        "Item.Equippable.Item.Artifact",
+        "Item.Equippable.Item.Stacking"
+      ],
+      "path": "t_artifact_navoriflickerblade.png",
+      "url": "https://cdn.metatft.com/file/metatft/items/t_artifact_navoriflickerblade.png",
+      "sha256": "ca4adcf0340c5e3930215052a0cef37166a9f7a652478c2eb307269855ba5990"
+    },
+    {
+      "name": "Forbidden Idol",
+      "api_name": "DA_Artifact_ForbiddenIdol",
+      "category": "artifact",
+      "components": [],
+      "tags": [
+        "Artifact",
+        "Item.Equippable.Item.Artifact",
+        "Item.Equippable.Item.Identifier.ForbiddenIdol"
+      ],
+      "path": "t_artifact_forbiddenidol.png",
+      "url": "https://cdn.metatft.com/file/metatft/items/t_artifact_forbiddenidol.png",
+      "sha256": "2eed956b0d4ca34ac777241de01522952eb814d4b636eaf20770f43908c06fbd"
+    },
+    {
+      "name": "Frontman Emblem",
+      "api_name": "DA_Frontman19_Emblem",
+      "category": "emblem",
+      "components": [
+        "Frying Pan",
+        "Giant's Belt"
+      ],
+      "tags": [
+        "Emblem",
+        "Item.Equippable.Item.Craftable",
+        "Item.Equippable.Item.Emblem",
+        "Item.Equippable.WeStickTogetherBanned"
+      ],
+      "path": "t_frontman19_emblem.png",
+      "url": "https://cdn.metatft.com/file/metatft/items/t_frontman19_emblem.png",
+      "sha256": "86206235d0e43cbf80f65248edb8469aac77724a3006c6b1b0bdbe05bd453812"
+    },
+    {
+      "name": "Frying Pan",
+      "api_name": "DA_Component_FryingPan",
+      "category": "component",
+      "components": [],
+      "tags": [
+        "Component",
+        "Item.Equippable.Item.Component.SpatOrPan",
+        "Item.Equippable.Item.Component"
+      ],
+      "path": "t_component_fryingpan.png",
+      "url": "https://cdn.metatft.com/file/metatft/items/t_component_fryingpan.png",
+      "sha256": "0f0794057e309ae27f7045bf252232f2ed84efca2e487d64f7d05c23202659c4"
+    },
+    {
+      "name": "Gambler's Blade",
+      "api_name": "DA_Artifact_GamblersBlade",
+      "category": "artifact",
+      "components": [],
+      "tags": [
+        "Artifact",
+        "Item.Equippable.Item.Artifact",
+        "Item.Equippable.Item.GoldGenerating"
+      ],
+      "path": "t_artifact_gamblersblade.png",
+      "url": "https://cdn.metatft.com/file/metatft/items/t_artifact_gamblersblade.png",
+      "sha256": "4ce37ca0e991129d3e5a60cdf98c1e27de5867cb3ac831a0fc16266f097843b5"
+    },
+    {
+      "name": "Gargoyle Stoneplate",
+      "api_name": "DA_GargoyleStoneplate",
+      "category": "completed",
+      "components": [
+        "Chain Vest",
+        "Negatron Cloak"
+      ],
+      "tags": [
+        "Item.Equippable.Item.Craftable",
+        "Item.Equippable.Category.Tank"
+      ],
+      "path": "t_gargoylestoneplate.png",
+      "url": "https://cdn.metatft.com/file/metatft/items/t_gargoylestoneplate.png",
+      "sha256": "4b58f16d27a9cecc77220f0e1a67a2c92ef2becc0ba32800339dba804abb3db6"
+    },
+    {
+      "name": "Giant Slayer",
+      "api_name": "DA_GiantSlayer",
+      "category": "completed",
+      "components": [
+        "Recurve Bow",
+        "B.F. Sword"
+      ],
+      "tags": [
+        "Item.Equippable.Item.Craftable",
+        "Item.Equippable.Category.Attack",
+        "Item.Equippable.Category.Magic"
+      ],
+      "path": "t_giantslayer.png",
+      "url": "https://cdn.metatft.com/file/metatft/items/t_giantslayer.png",
+      "sha256": "091e90bdd93175cab9955189192849f42acca29e36f9ff6f4cab271d3505bf81"
+    },
+    {
+      "name": "Giant's Belt",
+      "api_name": "DA_Component_GiantsBelt",
+      "category": "component",
+      "components": [],
+      "tags": [
+        "Component",
+        "Item.Equippable.Item.Component"
+      ],
+      "path": "t_component_giantsbelt.png",
+      "url": "https://cdn.metatft.com/file/metatft/items/t_component_giantsbelt.png",
+      "sha256": "ead5a3ef9127a518b98b9ae120bab06e1a65cf0ada631032a5d4144efd4d55ff"
+    },
+    {
+      "name": "Gold Collector",
+      "api_name": "DA_Artifact_GoldCollector",
+      "category": "artifact",
+      "components": [],
+      "tags": [
+        "Artifact",
+        "Item.Equippable.Item.Artifact",
+        "Item.Equippable.Item.GoldGenerating"
+      ],
+      "path": "t_artifact_goldcollector.png",
+      "url": "https://cdn.metatft.com/file/metatft/items/t_artifact_goldcollector.png",
+      "sha256": "185ef644f562a7c7721a6ec4f90d13c873817d0ea9adaab071d5e868dfac582b"
+    },
+    {
+      "name": "Golden Item Remover",
+      "api_name": "DA_Consumable_GoldenItemRemover",
+      "category": "consumable",
+      "components": [],
+      "tags": [
+        "Consumable",
+        "Item.Equippable.Reusable",
+        "Item.Equippable.CantBeCombined",
+        "Item.Equippable.CantReforge",
+        "Item.Equippable.Item.Remover"
+      ],
+      "path": "t_consumable_goldenitemremover.png",
+      "url": "https://cdn.metatft.com/file/metatft/items/t_consumable_goldenitemremover.png",
+      "sha256": "79827848a339368a8306795dc07fcea946d4bb0d61a31a38e5d0aa438d1de247"
+    },
+    {
+      "name": "Guinsoo's Rageblade",
+      "api_name": "DA_GuinsoosRageblade",
+      "category": "completed",
+      "components": [
+        "Recurve Bow",
+        "Needlessly Large Rod"
+      ],
+      "tags": [
+        "Item.Equippable.Item.Craftable",
+        "Item.Equippable.Item.Stacking",
+        "Item.Equippable.Category.Attack"
+      ],
+      "path": "t_guinsoosrageblade.png",
+      "url": "https://cdn.metatft.com/file/metatft/items/t_guinsoosrageblade.png",
+      "sha256": "315318c1de5c56d1dcf4640c598774201c1c6f782edce7d7d3d2ee81d57fb9ac"
+    },
+    {
+      "name": "Hand Of Justice",
+      "api_name": "DA_HandOfJustice",
+      "category": "completed",
+      "components": [
+        "Tear Of The Goddess",
+        "Sparring Gloves"
+      ],
+      "tags": [
+        "Item.Equippable.Item.Craftable",
+        "Item.Equippable.Category.Attack",
+        "Item.Equippable.Category.Magic",
+        "Item.Equippable.Provides.Resource.Mana"
+      ],
+      "path": "t_handofjustice.png",
+      "url": "https://cdn.metatft.com/file/metatft/items/t_handofjustice.png",
+      "sha256": "9bcba3ee4bb5606db1b305a854c8885cd64cff937afc43a637c75573eb13e6d4"
+    },
+    {
+      "name": "Health Booster",
+      "api_name": "DA_HealthBooster18",
+      "category": "consumable",
+      "components": [],
+      "tags": [
+        "Consumable",
+        "Item.Equippable.Consumable.StatBoost"
+      ],
+      "path": "t_healthbooster.png",
+      "url": "https://cdn.metatft.com/file/metatft/items/t_healthbooster.png",
+      "sha256": "8bcbb39f1c0ca4d38509419521ddec95deb8712e27f8b21158eecc3dcb219226"
+    },
+    {
+      "name": "Heartsteel Emblem",
+      "api_name": "DA_Heartsteel19_Emblem",
+      "category": "emblem",
+      "components": [
+        "Spatula",
+        "Chain Vest"
+      ],
+      "tags": [
+        "Emblem",
+        "Item.Equippable.Item.Craftable",
+        "Item.Equippable.Item.Emblem",
+        "Item.Equippable.Item.Set19.HeartsteelEmblem"
+      ],
+      "path": "t_heartsteel19_emblem.png",
+      "url": "https://cdn.metatft.com/file/metatft/items/t_heartsteel19_emblem.png",
+      "sha256": "851830918622c8587d1d0dd9879d1c82361a0834a9335d73005b9dacb7da5020"
+    },
+    {
+      "name": "Heartsteel Prismatic Quest",
+      "api_name": "DA_Heartsteel19_PrismaticQuestItem",
+      "category": "special",
+      "components": [],
+      "tags": [
+        "Item.Equippable.Item.Set19.PrismaticQuestItem",
+        "Item.Equippable.RemovedOnBench"
+      ],
+      "path": "t_heartsteel19_emblem.png",
+      "url": "https://cdn.metatft.com/file/metatft/items/t_heartsteel19_emblem.png",
+      "sha256": "851830918622c8587d1d0dd9879d1c82361a0834a9335d73005b9dacb7da5020"
+    },
+    {
+      "name": "Hellfire Hatchet",
+      "api_name": "DA_Artifact_HellfireHatchet",
+      "category": "artifact",
+      "components": [],
+      "tags": [
+        "Artifact",
+        "Item.Equippable.Item.Artifact"
+      ],
+      "path": "t_artifact_hellfirehatchet.png",
+      "url": "https://cdn.metatft.com/file/metatft/items/t_artifact_hellfirehatchet.png",
+      "sha256": "3ce5e8d7750b884edd5370dba6dabad2d51f976cd6c6ab31be77f1cc2d68e686"
+    },
+    {
+      "name": "Hextech Gunblade",
+      "api_name": "DA_HextechGunblade",
+      "category": "completed",
+      "components": [
+        "B.F. Sword",
+        "Needlessly Large Rod"
+      ],
+      "tags": [
+        "Item.Equippable.Item.Craftable",
+        "Item.Equippable.Category.Magic"
+      ],
+      "path": "t_hextechgunblade.png",
+      "url": "https://cdn.metatft.com/file/metatft/items/t_hextechgunblade.png",
+      "sha256": "f9b2ea004a012ccf4967b0e63f3a26e87d15132e2eb2a45b653d55142fc02092"
+    },
+    {
+      "name": "Hitmaker Emblem",
+      "api_name": "DA_Hitmaker19_Emblem",
+      "category": "emblem",
+      "components": [
+        "Frying Pan",
+        "B.F. Sword"
+      ],
+      "tags": [
+        "Emblem",
+        "Item.Equippable.Item.Craftable",
+        "Item.Equippable.Item.Emblem"
+      ],
+      "path": "t_hitmaker19_emblem.png",
+      "url": "https://cdn.metatft.com/file/metatft/items/t_hitmaker19_emblem.png",
+      "sha256": "197a7df122a126ec3da2d0727e2ffb00f1cd24b0fe3fe225947ed8f8795f291e"
+    },
+    {
+      "name": "Horizon Focus",
+      "api_name": "DA_Artifact_HorizonFocus",
+      "category": "artifact",
+      "components": [],
+      "tags": [
+        "Artifact",
+        "Item.Equippable.Item.Artifact"
+      ],
+      "path": "t_artifact_horizonfocus.png",
+      "url": "https://cdn.metatft.com/file/metatft/items/t_artifact_horizonfocus.png",
+      "sha256": "e29c28607128895fad03418029fe7f2d360f6d23e9b8650bd190be65ae7e454d"
+    },
+    {
+      "name": "Hullcrusher",
+      "api_name": "DA_Artifact_Hullcrusher",
+      "category": "artifact",
+      "components": [],
+      "tags": [
+        "Artifact",
+        "Item.Equippable.Item.Artifact"
+      ],
+      "path": "t_artifact_hullcrusher.png",
+      "url": "https://cdn.metatft.com/file/metatft/items/t_artifact_hullcrusher.png",
+      "sha256": "6000ffcd22e18f2f4a6cc34a7da3961b6b0134d4130a6934297200eb7c5a0bd7"
+    },
+    {
+      "name": "Hyperpop Emblem",
+      "api_name": "DA_GlitterBomb19_Emblem",
+      "category": "emblem",
+      "components": [],
+      "tags": [
+        "Emblem",
+        "Item.Equippable.Item.Emblem.Elusive"
+      ],
+      "path": "t_hyperpop19_emblem.png",
+      "url": "https://cdn.metatft.com/file/metatft/items/t_hyperpop19_emblem.png",
+      "sha256": "9228fbcbd52037a7e2e6a9e8f3645fc2031f65f26d4b4beb9a4ced5bf4bc5595"
+    },
+    {
+      "name": "IllBeats Emblem",
+      "api_name": "DA_IllBeats19_Emblem",
+      "category": "emblem",
+      "components": [
+        "Spatula",
+        "Giant's Belt"
+      ],
+      "tags": [
+        "Emblem",
+        "Item.Equippable.Item.Craftable",
+        "Item.Equippable.Item.Emblem"
+      ],
+      "path": "t_illbeats19_emblem.png",
+      "url": "https://cdn.metatft.com/file/metatft/items/t_illbeats19_emblem.png",
+      "sha256": "12a0e099378d161a08736e79cbfc57b6df6cab20ef0e3e75eefc691ac2c4c025"
+    },
+    {
+      "name": "Infinity Edge",
+      "api_name": "DA_InfinityEdge",
+      "category": "completed",
+      "components": [
+        "B.F. Sword",
+        "Sparring Gloves"
+      ],
+      "tags": [
+        "Item.Equippable.Item.Craftable",
+        "Item.Equippable.Category.Attack"
+      ],
+      "path": "t_infinityedge.png",
+      "url": "https://cdn.metatft.com/file/metatft/items/t_infinityedge.png",
+      "sha256": "26b35524fdddc20389d90177a2cefeb4e07b83c5968bc04713e9420b34cfdf54"
+    },
+    {
+      "name": "Infinity Force",
+      "api_name": "DA_Artifact_InfinityForce",
+      "category": "artifact",
+      "components": [],
+      "tags": [
+        "Artifact",
+        "Item.Equippable.Item.Artifact"
+      ],
+      "path": "t_artifact_infinityforce.png",
+      "url": "https://cdn.metatft.com/file/metatft/items/t_artifact_infinityforce.png",
+      "sha256": "29f57bfb1841464f27e1ca658dd8f547edf6286f96d0c740bd8b642608cbc9f1"
+    },
+    {
+      "name": "Ionic Spark",
+      "api_name": "DA_IonicSpark",
+      "category": "completed",
+      "components": [
+        "Needlessly Large Rod",
+        "Negatron Cloak"
+      ],
+      "tags": [
+        "Item.Equippable.Item.Craftable",
+        "Item.Equippable.Category.Tank"
+      ],
+      "path": "t_ionicspark.png",
+      "url": "https://cdn.metatft.com/file/metatft/items/t_ionicspark.png",
+      "sha256": "5d444cb6beb149ccef5983ce4208b7c11816cbefac9f57187d9eccd74e77af4e"
+    },
+    {
+      "name": "Ionic Spark Emblem",
+      "api_name": "DA_IonicSpark19_Emblem",
+      "category": "emblem",
+      "components": [
+        "Spatula",
+        "Negatron Cloak"
+      ],
+      "tags": [
+        "Emblem",
+        "Item.Equippable.Item.Craftable",
+        "Item.Equippable.Item.Emblem",
+        "Item.Equippable.Item.Set19.IonicSparkEmblem"
+      ],
+      "path": "t_ionicspark19_emblem.png",
+      "url": "https://cdn.metatft.com/file/metatft/items/t_ionicspark19_emblem.png",
+      "sha256": "25b2c000e10185ba3ebc95cc6341c569ece479c19447e30dcd7a382c51effed5"
+    },
+    {
+      "name": "Ionic Spark Prismatic Quest",
+      "api_name": "DA_IonicSpark19_PrismaticQuestItem",
+      "category": "special",
+      "components": [],
+      "tags": [
+        "Item.Equippable.Item.Set19.PrismaticQuestItem",
+        "Item.Equippable.RemovedOnBench"
+      ],
+      "path": "t_ionicspark19_prismaticquest_icon.png",
+      "url": "https://cdn.metatft.com/file/metatft/items/t_ionicspark19_prismaticquest_icon.png",
+      "sha256": "216bf3cad060ba071563f4459a5684f5f538d5f27c86adbdea19d3329501d51e"
+    },
+    {
+      "name": "Item Remover",
+      "api_name": "DA_Consumable_ItemRemover",
+      "category": "consumable",
+      "components": [],
+      "tags": [
+        "Consumable",
+        "Item.Equippable.Consumable",
+        "Item.Equippable.Item.Remover"
+      ],
+      "path": "t_consumable_itemremover.png",
+      "url": "https://cdn.metatft.com/file/metatft/items/t_consumable_itemremover.png",
+      "sha256": "d8f1d31d2053e854563611ae3273f19cfcb2f684ee6b8cbabebfa64b9ecd2f12"
+    },
+    {
+      "name": "Jazz Emblem",
+      "api_name": "DA_Jazz19_Emblem",
+      "category": "emblem",
+      "components": [],
+      "tags": [
+        "Emblem",
+        "Item.Equippable.Item.Emblem.Elusive"
+      ],
+      "path": "t_jazz19_emblem.png",
+      "url": "https://cdn.metatft.com/file/metatft/items/t_jazz19_emblem.png",
+      "sha256": "e1a861c8fdf0607d60c0dd7539b99f981715e0d62c2781e83d8aa054fa8e4f91"
+    },
+    {
+      "name": "Jeweled Gauntlet",
+      "api_name": "DA_JeweledGauntlet",
+      "category": "completed",
+      "components": [
+        "Sparring Gloves",
+        "Needlessly Large Rod"
+      ],
+      "tags": [
+        "Item.Equippable.Item.Craftable",
+        "Item.Equippable.Category.Magic"
+      ],
+      "path": "t_jeweledgauntlet.png",
+      "url": "https://cdn.metatft.com/file/metatft/items/t_jeweledgauntlet.png",
+      "sha256": "b6ca34789a1a469b7d5e89e849a2005aa789a09f1fc293d25e5cfa8c2436a15f"
+    },
+    {
+      "name": "Joyous Charm",
+      "api_name": "DA_IonicSpark19_SmallHPConsumable",
+      "category": "consumable",
+      "components": [],
+      "tags": [
+        "Consumable",
+        "Item.Equippable.Consumable.IonicSparkBoost.Small"
+      ],
+      "path": "t_ionicspark19_hpitemicon_large.png",
+      "url": "https://cdn.metatft.com/file/metatft/items/t_ionicspark19_hpitemicon_large.png",
+      "sha256": "36cf475384877f5978dd4419e7328f07e713e88cc38ac4f4f822f6f9525569ac"
+    },
+    {
+      "name": "Juggernaut Emblem",
+      "api_name": "DA_Juggernaut19_Emblem",
+      "category": "emblem",
+      "components": [],
+      "tags": [
+        "Emblem",
+        "Item.Equippable.Item.Emblem.Elusive",
+        "Item.Equippable.WeStickTogetherBanned"
+      ],
+      "path": "t_juggernaut19_emblem.png",
+      "url": "https://cdn.metatft.com/file/metatft/items/t_juggernaut19_emblem.png",
+      "sha256": "328d564ed04d6fff0d3af29d07d1157724c6249db9df97e269e007181c78d4e3"
+    },
+    {
+      "name": "K/DA Emblem",
+      "api_name": "DA_KDA19_Emblem",
+      "category": "emblem",
+      "components": [
+        "Spatula",
+        "Needlessly Large Rod"
+      ],
+      "tags": [
+        "Emblem",
+        "Item.Equippable.Item.Craftable",
+        "Item.Equippable.Item.Emblem",
+        "Item.Equippable.Item.Set19.KDAEmblem"
+      ],
+      "path": "t_kda19_emblem.png",
+      "url": "https://cdn.metatft.com/file/metatft/items/t_kda19_emblem.png",
+      "sha256": "8dbc1485b025f61c34f45bf9f4dd59e33ea5951e2b0eecf9debbbbf52c2cc4da"
+    },
+    {
+      "name": "KDA Prismatic Quest",
+      "api_name": "DA_KDA19_PrismaticQuestItem",
+      "category": "special",
+      "components": [],
+      "tags": [
+        "Item.Equippable.Item.Set19.PrismaticQuestItem",
+        "Item.Equippable.RemovedOnBench"
+      ],
+      "path": "t_kda19_emblem.png",
+      "url": "https://cdn.metatft.com/file/metatft/items/t_kda19_emblem.png",
+      "sha256": "8dbc1485b025f61c34f45bf9f4dd59e33ea5951e2b0eecf9debbbbf52c2cc4da"
+    },
+    {
+      "name": "Kraken's Fury",
+      "api_name": "DA_KrakensFury",
+      "category": "completed",
+      "components": [
+        "Recurve Bow",
+        "Negatron Cloak"
+      ],
+      "tags": [
+        "Item.Equippable.Item.Craftable",
+        "Item.Equippable.Item.Stacking",
+        "Item.Equippable.Category.Attack"
+      ],
+      "path": "t_krakensfury.png",
+      "url": "https://cdn.metatft.com/file/metatft/items/t_krakensfury.png",
+      "sha256": "ac6ce343d497e64bab141d9bff4e69061f04175d0c135340f62e4d8636b47d52"
+    },
+    {
+      "name": "Large Hex Mix",
+      "api_name": "DA_IonicSpark19_LargeAPConsumable",
+      "category": "consumable",
+      "components": [],
+      "tags": [
+        "Consumable",
+        "Item.Equippable.Consumable.IonicSparkBoost.Large"
+      ],
+      "path": "t_ionicspark19_apitem_large.png",
+      "url": "https://cdn.metatft.com/file/metatft/items/t_ionicspark19_apitem_large.png",
+      "sha256": "1540f665d0750199228e9435e6a25253bc45dcfdc115b6bf8bcbc412e9aaa64a"
+    },
+    {
+      "name": "Large Purritos Bag",
+      "api_name": "DA_IonicSpark19_LargeCritConsumable",
+      "category": "consumable",
+      "components": [],
+      "tags": [
+        "Consumable",
+        "Item.Equippable.Consumable.IonicSparkBoost.Large"
+      ],
+      "path": "t_ionicspark19_critem_large.png",
+      "url": "https://cdn.metatft.com/file/metatft/items/t_ionicspark19_critem_large.png",
+      "sha256": "cea2d8be6aedb7784906b73312679a8f36d14469ff1c986e01c639c87a76b910"
+    },
+    {
+      "name": "Large Shark Chips",
+      "api_name": "DA_IonicSpark19_LargeASConsumable",
+      "category": "consumable",
+      "components": [],
+      "tags": [
+        "Consumable",
+        "Item.Equippable.Consumable.IonicSparkBoost.Large"
+      ],
+      "path": "t_ionicspark19_asitem_large.png",
+      "url": "https://cdn.metatft.com/file/metatft/items/t_ionicspark19_asitem_large.png",
+      "sha256": "758f2e6938b8e66f78000d319224aa133ec1ffd203870037e445265357f3ae92"
+    },
+    {
+      "name": "Large SHREDDED Celery",
+      "api_name": "DA_IonicSpark19_LargeHPConsumable",
+      "category": "consumable",
+      "components": [],
+      "tags": [
+        "Consumable",
+        "Item.Equippable.Consumable.IonicSparkBoost.Large"
+      ],
+      "path": "t_ionicspark19_hpitemicon_large.png",
+      "url": "https://cdn.metatft.com/file/metatft/items/t_ionicspark19_hpitemicon_large.png",
+      "sha256": "36cf475384877f5978dd4419e7328f07e713e88cc38ac4f4f822f6f9525569ac"
+    },
+    {
+      "name": "Last Whisper",
+      "api_name": "DA_LastWhisper",
+      "category": "completed",
+      "components": [
+        "Recurve Bow",
+        "Sparring Gloves"
+      ],
+      "tags": [
+        "Item.Equippable.Item.Craftable",
+        "Item.Equippable.Category.Attack"
+      ],
+      "path": "t_lastwhisper.png",
+      "url": "https://cdn.metatft.com/file/metatft/items/t_lastwhisper.png",
+      "sha256": "d77481d83d68b00df45461975e9235b9d611ad0750ad43ad6dccd45eafc6510d"
+    },
+    {
+      "name": "Lesser Champion Duplicator",
+      "api_name": "DA_Consumable_LesserChampionDuplicator",
+      "category": "consumable",
+      "components": [],
+      "tags": [
+        "Consumable",
+        "Item.Equippable.Consumable",
+        "Item.Equippable.Item.Duplicator"
+      ],
+      "path": "t_consumable_lesserchampionduplicator.png",
+      "url": "https://cdn.metatft.com/file/metatft/items/t_consumable_lesserchampionduplicator.png",
+      "sha256": "68b6aed9f969b7e56477b8a014ca07066f723d6b488de3bf1933474a59df1f86"
+    },
+    {
+      "name": "Lich Bane",
+      "api_name": "DA_Artifact_LichBane",
+      "category": "artifact",
+      "components": [],
+      "tags": [
+        "Artifact",
+        "Item.Equippable.Item.Artifact"
+      ],
+      "path": "t_artifact_lichbane.png",
+      "url": "https://cdn.metatft.com/file/metatft/items/t_artifact_lichbane.png",
+      "sha256": "253af8b3dba39a83339c1c317faef0c9752320a18136164fda9ae0c73dd5b453"
+    },
+    {
+      "name": "Lightshield Crest",
+      "api_name": "DA_Artifact_LightshieldCrest",
+      "category": "artifact",
+      "components": [],
+      "tags": [
+        "Artifact",
+        "Item.Equippable.Item.Artifact"
+      ],
+      "path": "t_artifact_lightshieldcrest.png",
+      "url": "https://cdn.metatft.com/file/metatft/items/t_artifact_lightshieldcrest.png",
+      "sha256": "f346e3e4c80c2732f536264214eae3f76671a9fa3000ffe2d5d28658296d05c5"
+    },
+    {
+      "name": "Lucky Charm",
+      "api_name": "DA_IonicSpark19_SmallCritConsumable",
+      "category": "consumable",
+      "components": [],
+      "tags": [
+        "Consumable",
+        "Item.Equippable.Consumable.IonicSparkBoost.Small"
+      ],
+      "path": "t_ionicspark19_critem_large.png",
+      "url": "https://cdn.metatft.com/file/metatft/items/t_ionicspark19_critem_large.png",
+      "sha256": "cea2d8be6aedb7784906b73312679a8f36d14469ff1c986e01c639c87a76b910"
+    },
+    {
+      "name": "Lucky Item Chest",
+      "api_name": "DA_LuckyItemChest",
+      "category": "consumable",
+      "components": [],
+      "tags": [
+        "Item.Equippable.Consumable"
+      ],
+      "path": "t_luckyitemchest.png",
+      "url": "https://cdn.metatft.com/file/metatft/items/t_luckyitemchest.png",
+      "sha256": "13a98565eedd8654b0f58d82a19808989a102de6d40def535ca69e5bdb7304b5"
+    },
+    {
+      "name": "Luden's Tempest",
+      "api_name": "DA_Artifact_LudensTempest",
+      "category": "artifact",
+      "components": [],
+      "tags": [
+        "Artifact",
+        "Item.Equippable.Item.Artifact"
+      ],
+      "path": "t_artifact_ludenstempest.png",
+      "url": "https://cdn.metatft.com/file/metatft/items/t_artifact_ludenstempest.png",
+      "sha256": "229b8fe7567ddb639634114703c13f3dfb645c4809d24e77db98c69ed67c7201"
+    },
+    {
+      "name": "Mana Regen Booster",
+      "api_name": "DA_ManaRegenBooster18",
+      "category": "consumable",
+      "components": [],
+      "tags": [
+        "Consumable",
+        "Item.Equippable.Consumable.StatBoost"
+      ],
+      "path": "t_manaregenbooster.png",
+      "url": "https://cdn.metatft.com/file/metatft/items/t_manaregenbooster.png",
+      "sha256": "fffae2289bc3927ec1fd0230760e938567b4129bc45a8ea51b682fa16c4d36e7"
+    },
+    {
+      "name": "Manager Emblem",
+      "api_name": "DA_Manager19_Emblem",
+      "category": "emblem",
+      "components": [],
+      "tags": [
+        "Emblem",
+        "Item.Equippable.Item.Emblem.Elusive"
+      ],
+      "path": "t_manager19_emblem.png",
+      "url": "https://cdn.metatft.com/file/metatft/items/t_manager19_emblem.png",
+      "sha256": "b64043bc378d99b493bc8d56c0b1084719dd67401c9597ead33b3a519c598bfb"
+    },
+    {
+      "name": "Manazane",
+      "api_name": "DA_Artifact_Manazane",
+      "category": "artifact",
+      "components": [],
+      "tags": [
+        "Artifact",
+        "Item.Equippable.Item.Artifact"
+      ],
+      "path": "t_artifact_manazane.png",
+      "url": "https://cdn.metatft.com/file/metatft/items/t_artifact_manazane.png",
+      "sha256": "4f7e2f151c6a3e576242d283a42c338133ed591349f80ed2aac9252c992f06f5"
+    },
+    {
+      "name": "Masterwork Upgrade",
+      "api_name": "DA_MasterworkUpgrade",
+      "category": "consumable",
+      "components": [],
+      "tags": [
+        "Item.Equippable.Consumable"
+      ],
+      "path": "t_masterworkupgrade.png",
+      "url": "https://cdn.metatft.com/file/metatft/items/t_masterworkupgrade.png",
+      "sha256": "40a170ba95f5734cc1362e083b075a97e22fd41770e4eb9efed64b30336929b3"
+    },
+    {
+      "name": "Mittens",
+      "api_name": "DA_Artifact_Mittens",
+      "category": "artifact",
+      "components": [],
+      "tags": [
+        "Artifact",
+        "Item.Equippable.Item.Artifact"
+      ],
+      "path": "t_artifact_mittens.png",
+      "url": "https://cdn.metatft.com/file/metatft/items/t_artifact_mittens.png",
+      "sha256": "fda78a3aaa594ed811f0aff00ac746b8e910535e367edb13737784c392312273"
+    },
+    {
+      "name": "Mogul's Mail",
+      "api_name": "DA_Artifact_MogulsMail",
+      "category": "artifact",
+      "components": [],
+      "tags": [
+        "Artifact",
+        "Item.Equippable.Item.Artifact",
+        "Item.Equippable.Item.Stacking",
+        "Item.Equippable.Item.GoldGenerating"
+      ],
+      "path": "t_artifact_mogulsmail.png",
+      "url": "https://cdn.metatft.com/file/metatft/items/t_artifact_mogulsmail.png",
+      "sha256": "5f034280f8e2aae0551b001ba074f542c6079f5ee2b8bcc28f53fedac70b2f87"
+    },
+    {
+      "name": "Morellonomicon",
+      "api_name": "DA_Morellonomicon",
+      "category": "completed",
+      "components": [
+        "Giant's Belt",
+        "Needlessly Large Rod"
+      ],
+      "tags": [
+        "Item.Equippable.Item.Craftable",
+        "Item.Equippable.Category.Magic",
+        "Item.Equippable.Item.Burn"
+      ],
+      "path": "t_morellonomicon.png",
+      "url": "https://cdn.metatft.com/file/metatft/items/t_morellonomicon.png",
+      "sha256": "18c544d55ed8a26f2c6e970b4acb8e8142a81eff078ad6ab8a8013b8dd6dbab4"
+    },
+    {
+      "name": "Nashor's Tooth",
+      "api_name": "DA_NashorsTooth",
+      "category": "completed",
+      "components": [
+        "Recurve Bow",
+        "Giant's Belt"
+      ],
+      "tags": [
+        "Item.Equippable.Item.Craftable",
+        "Item.Equippable.Category.Magic"
+      ],
+      "path": "t_nashorstooth.png",
+      "url": "https://cdn.metatft.com/file/metatft/items/t_nashorstooth.png",
+      "sha256": "14b7eaed21367e5d4fd0723c8899c756d24260a0e74e9b0f28f521106e20a5c2"
+    },
+    {
+      "name": "Needlessly Large Rod",
+      "api_name": "DA_Component_NeedlesslyLargeRod",
+      "category": "component",
+      "components": [],
+      "tags": [
+        "Component",
+        "Item.Equippable.Item.Component"
+      ],
+      "path": "t_component_needlesslylargerod.png",
+      "url": "https://cdn.metatft.com/file/metatft/items/t_component_needlesslylargerod.png",
+      "sha256": "16eb1d31f01bb8abb45a357e25f3bd57c44c3039a684729a1c5a271b6670c64a"
+    },
+    {
+      "name": "Negatron Cloak",
+      "api_name": "DA_Component_NegatronCloak",
+      "category": "component",
+      "components": [],
+      "tags": [
+        "Component",
+        "Item.Equippable.Item.Component"
+      ],
+      "path": "t_component_negatroncloak.png",
+      "url": "https://cdn.metatft.com/file/metatft/items/t_component_negatroncloak.png",
+      "sha256": "35df61c520eea7c0f60bf58ce8c2127a37ae546500cc683764e4b3813435b83b"
+    },
+    {
+      "name": "Passion Charm",
+      "api_name": "DA_IonicSpark19_SmallAPConsumable",
+      "category": "consumable",
+      "components": [],
+      "tags": [
+        "Consumable",
+        "Item.Equippable.Consumable.IonicSparkBoost.Small"
+      ],
+      "path": "t_ionicspark19_apitem_large.png",
+      "url": "https://cdn.metatft.com/file/metatft/items/t_ionicspark19_apitem_large.png",
+      "sha256": "1540f665d0750199228e9435e6a25253bc45dcfdc115b6bf8bcbc412e9aaa64a"
+    },
+    {
+      "name": "Pentakill Emblem",
+      "api_name": "DA_Pentakill19_Emblem",
+      "category": "emblem",
+      "components": [
+        "Spatula",
+        "B.F. Sword"
+      ],
+      "tags": [
+        "Emblem",
+        "Item.Equippable.Item.Craftable",
+        "Item.Equippable.Item.Emblem",
+        "Item.Equippable.Item.Set19.PentakillEmblem"
+      ],
+      "path": "t_pentakill_emblem.png",
+      "url": "https://cdn.metatft.com/file/metatft/items/t_pentakill_emblem.png",
+      "sha256": "df35a12703e6feb06f9208cc8fcb05dbef92144c66256755b97b7b1b87816481"
+    },
+    {
+      "name": "Pentakill Prismatic Quest",
+      "api_name": "DA_Pentakill19_PrismaticQuestItem",
+      "category": "special",
+      "components": [],
+      "tags": [
+        "Item.Equippable.Item.Set19.PrismaticQuestItem",
+        "Item.Equippable.RemovedOnBench"
+      ],
+      "path": "t_traiticon_19_pentakill.png",
+      "url": "https://cdn.metatft.com/file/metatft/items/t_traiticon_19_pentakill.png",
+      "sha256": "b0567f63083abe3fa6769f7ec43e9739eb5403045068284a0310fd4f054f68a3"
+    },
+    {
+      "name": "Prismatic Crownguard",
+      "api_name": "DA_CrownguardRadiant",
+      "category": "radiant",
+      "components": [],
+      "tags": [
+        "Radiant",
+        "Item.Equippable.Item.Radiant",
+        "Item.Equippable.Category.Tank"
+      ],
+      "path": "t_crownguard.png",
+      "url": "https://cdn.metatft.com/file/metatft/items/t_crownguard.png",
+      "sha256": "6a83b450a4dd182c82aafbdec0911fba385843b34241cb66397003da97b78863"
+    },
+    {
+      "name": "Prodigy Emblem",
+      "api_name": "TFT_Emblem_CHANGEME",
+      "category": "emblem",
+      "components": [
+        "Frying Pan",
+        "Tear Of The Goddess"
+      ],
+      "tags": [
+        "Emblem",
+        "Item.Equippable.Item.Craftable",
+        "Item.Equippable.Item.Emblem"
+      ],
+      "path": "t_prodigy19_emblem.png",
+      "url": "https://cdn.metatft.com/file/metatft/items/t_prodigy19_emblem.png",
+      "sha256": "1d300c6c0b0b2376ecf3383e4483a847f6eb003c18c9019bf468ed7916d10199"
+    },
+    {
+      "name": "Protector's Vow",
+      "api_name": "DA_ProtectorsVow",
+      "category": "completed",
+      "components": [
+        "Chain Vest",
+        "Tear Of The Goddess"
+      ],
+      "tags": [
+        "Item.Equippable.Item.Craftable",
+        "Item.Equippable.Category.Tank",
+        "Item.Equippable.Provides.Resource.Mana"
+      ],
+      "path": "t_protectorsvow.png",
+      "url": "https://cdn.metatft.com/file/metatft/items/t_protectorsvow.png",
+      "sha256": "70a9031f344bd1afff2e6f23619769ac56853517b20d339ebe3dd138a88bad52"
+    },
+    {
+      "name": "Quicksilver",
+      "api_name": "DA_Quicksilver",
+      "category": "completed",
+      "components": [
+        "Negatron Cloak",
+        "Sparring Gloves"
+      ],
+      "tags": [
+        "Item.Equippable.Item.Craftable",
+        "Item.Equippable.Category.Attack"
+      ],
+      "path": "t_quicksilver.png",
+      "url": "https://cdn.metatft.com/file/metatft/items/t_quicksilver.png",
+      "sha256": "e3ea6d4febba6e19997b0cba9ccb978e19fedb2a2489ac46d96d2901a898b68e"
+    },
+    {
+      "name": "Rabadon's Deathcap",
+      "api_name": "DA_RabadonsDeathcap",
+      "category": "completed",
+      "components": [
+        "Needlessly Large Rod",
+        "Needlessly Large Rod"
+      ],
+      "tags": [
+        "Item.Equippable.Item.Craftable",
+        "Item.Equippable.Category.Magic"
+      ],
+      "path": "t_rabadonsdeathcap.png",
+      "url": "https://cdn.metatft.com/file/metatft/items/t_rabadonsdeathcap.png",
+      "sha256": "f10d0a6b95ff4b0f356ad4fbb2b6061686a7ff8b6662fdb25b033e6e9d736f6b"
+    },
+    {
+      "name": "Radiant Adaptive Helm",
+      "api_name": "DA_AdaptiveHelm_Radiant",
+      "category": "radiant",
+      "components": [],
+      "tags": [
+        "Radiant",
+        "Item.Equippable.Item.Radiant",
+        "Item.Equippable.Category.Magic",
+        "Item.Equippable.Category.Tank",
+        "Item.Equippable.Provides.Resource.Mana"
+      ],
+      "path": "t_adaptivehelm.png",
+      "url": "https://cdn.metatft.com/file/metatft/items/t_adaptivehelm.png",
+      "sha256": "60918c6242eca25c574e93474cf36f31d16af824d658929191db5611f2943b11"
+    },
+    {
+      "name": "Radiant Archangel's Staff",
+      "api_name": "DA_ArchangelsStaffRadiant",
+      "category": "radiant",
+      "components": [],
+      "tags": [
+        "Radiant",
+        "Item.Equippable.Item.Radiant",
+        "Item.Equippable.Item.Stacking",
+        "Item.Equippable.Category.Magic",
+        "Item.Equippable.Provides.Resource.Mana"
+      ],
+      "path": "t_archangelsstaff.png",
+      "url": "https://cdn.metatft.com/file/metatft/items/t_archangelsstaff.png",
+      "sha256": "46b90b320e40380160ed854c9828fa4de8e62999a8e242b450dd1a39e241ad72"
+    },
+    {
+      "name": "Radiant Bloodthirster",
+      "api_name": "DA_BloodthirsterRadiant",
+      "category": "radiant",
+      "components": [],
+      "tags": [
+        "Radiant",
+        "Item.Equippable.Item.Radiant",
+        "Item.Equippable.Category.Attack"
+      ],
+      "path": "t_bloodthirster.png",
+      "url": "https://cdn.metatft.com/file/metatft/items/t_bloodthirster.png",
+      "sha256": "06e6831fafae4271b7482f5b774867f3f10cdda1363cc0fce8693a5958fa6d7e"
+    },
+    {
+      "name": "Radiant Blue Buff",
+      "api_name": "DA_BlueBuffRadiant",
+      "category": "radiant",
+      "components": [],
+      "tags": [
+        "Radiant",
+        "Item.Equippable.Item.Radiant",
+        "Item.Equippable.Category.Magic",
+        "Item.Equippable.Provides.Resource.Mana"
+      ],
+      "path": "t_bluebuff.png",
+      "url": "https://cdn.metatft.com/file/metatft/items/t_bluebuff.png",
+      "sha256": "51e0faa41c4b9ee18de0048fa772c25824b725f51ca205b1cd92d8286839515d"
+    },
+    {
+      "name": "Radiant Bramble Vest",
+      "api_name": "DA_BrambleVestRadiant",
+      "category": "radiant",
+      "components": [],
+      "tags": [
+        "Radiant",
+        "Item.Equippable.Item.Radiant",
+        "Item.Equippable.Category.Tank"
+      ],
+      "path": "t_bramblevest.png",
+      "url": "https://cdn.metatft.com/file/metatft/items/t_bramblevest.png",
+      "sha256": "3522a8fe484387a8b1d301531c22470397058f77d9b006418747924ab60f79d8"
+    },
+    {
+      "name": "Radiant Deathblade",
+      "api_name": "DA_DeathbladeRadiant",
+      "category": "radiant",
+      "components": [],
+      "tags": [
+        "Radiant",
+        "Item.Equippable.Item.Radiant",
+        "Item.Equippable.Category.Attack"
+      ],
+      "path": "t_deathblade.png",
+      "url": "https://cdn.metatft.com/file/metatft/items/t_deathblade.png",
+      "sha256": "731cbc69a4193b0a902355cf72f1f1815abe8756a5995b28d49391f47efda53c"
+    },
+    {
+      "name": "Radiant Dragon's Claw",
+      "api_name": "DA_DragonsClawRadiant",
+      "category": "radiant",
+      "components": [],
+      "tags": [
+        "Radiant",
+        "Item.Equippable.Item.Radiant",
+        "Item.Equippable.Category.Tank"
+      ],
+      "path": "t_dragonsclaw.png",
+      "url": "https://cdn.metatft.com/file/metatft/items/t_dragonsclaw.png",
+      "sha256": "9e6b7ae69e96d61d9fcac392d9a410d83bbcb242084e4869ca74149b0c5b0802"
+    },
+    {
+      "name": "Radiant Edge of Night",
+      "api_name": "DA_EdgeOfNightRadiant",
+      "category": "radiant",
+      "components": [],
+      "tags": [
+        "Radiant",
+        "Item.Equippable.Item.Radiant",
+        "Item.Equippable.Category.Attack"
+      ],
+      "path": "t_edgeofnight.png",
+      "url": "https://cdn.metatft.com/file/metatft/items/t_edgeofnight.png",
+      "sha256": "c5e654093d858321ce293ba52b42d3443dfb04813d35e7dff846fd765a0e194c"
+    },
+    {
+      "name": "Radiant Evenshroud",
+      "api_name": "DA_EvenshroudRadiant",
+      "category": "radiant",
+      "components": [],
+      "tags": [
+        "Radiant",
+        "Item.Equippable.Item.Radiant",
+        "Item.Equippable.Category.Tank"
+      ],
+      "path": "t_evenshroud.png",
+      "url": "https://cdn.metatft.com/file/metatft/items/t_evenshroud.png",
+      "sha256": "d5a476fd757dc4d15d714f0da7bd40966f49155ec6b852acca7d640ced99fdf5"
+    },
+    {
+      "name": "Radiant Gargoyle Stoneplate",
+      "api_name": "DA_GargoyleStoneplate_Radiant",
+      "category": "radiant",
+      "components": [],
+      "tags": [
+        "Radiant",
+        "Item.Equippable.Item.Radiant",
+        "Item.Equippable.Category.Tank"
+      ],
+      "path": "t_gargoylestoneplate.png",
+      "url": "https://cdn.metatft.com/file/metatft/items/t_gargoylestoneplate.png",
+      "sha256": "4b58f16d27a9cecc77220f0e1a67a2c92ef2becc0ba32800339dba804abb3db6"
+    },
+    {
+      "name": "Radiant Giant Slayer",
+      "api_name": "DA_GiantSlayer_Radiant",
+      "category": "radiant",
+      "components": [],
+      "tags": [
+        "Radiant",
+        "Item.Equippable.Item.Radiant",
+        "Item.Equippable.Category.Magic",
+        "Item.Equippable.Category.Attack"
+      ],
+      "path": "t_giantslayer.png",
+      "url": "https://cdn.metatft.com/file/metatft/items/t_giantslayer.png",
+      "sha256": "091e90bdd93175cab9955189192849f42acca29e36f9ff6f4cab271d3505bf81"
+    },
+    {
+      "name": "Radiant Guinsoo's Rageblade",
+      "api_name": "DA_GuinsoosRagebladeRadiant",
+      "category": "radiant",
+      "components": [],
+      "tags": [
+        "Radiant",
+        "Item.Equippable.Item.Radiant",
+        "Item.Equippable.Item.Stacking",
+        "Item.Equippable.Category.Attack"
+      ],
+      "path": "t_guinsoosrageblade.png",
+      "url": "https://cdn.metatft.com/file/metatft/items/t_guinsoosrageblade.png",
+      "sha256": "315318c1de5c56d1dcf4640c598774201c1c6f782edce7d7d3d2ee81d57fb9ac"
+    },
+    {
+      "name": "Radiant Hand of Justice",
+      "api_name": "DA_HandOfJusticeRadiant",
+      "category": "radiant",
+      "components": [],
+      "tags": [
+        "Radiant",
+        "Item.Equippable.Item.Radiant",
+        "Item.Equippable.Category.Attack",
+        "Item.Equippable.Category.Magic",
+        "Item.Equippable.Provides.Resource.Mana"
+      ],
+      "path": "t_handofjustice.png",
+      "url": "https://cdn.metatft.com/file/metatft/items/t_handofjustice.png",
+      "sha256": "9bcba3ee4bb5606db1b305a854c8885cd64cff937afc43a637c75573eb13e6d4"
+    },
+    {
+      "name": "Radiant Hextech Gunblade",
+      "api_name": "DA_HextechGunbladeRadiant",
+      "category": "radiant",
+      "components": [],
+      "tags": [
+        "Radiant",
+        "Item.Equippable.Item.Radiant",
+        "Item.Equippable.Category.Magic"
+      ],
+      "path": "t_hextechgunblade.png",
+      "url": "https://cdn.metatft.com/file/metatft/items/t_hextechgunblade.png",
+      "sha256": "f9b2ea004a012ccf4967b0e63f3a26e87d15132e2eb2a45b653d55142fc02092"
+    },
+    {
+      "name": "Radiant Infinity Edge",
+      "api_name": "DA_InfinityEdgeRadiant",
+      "category": "radiant",
+      "components": [],
+      "tags": [
+        "Radiant",
+        "Item.Equippable.Item.Radiant",
+        "Item.Equippable.Category.Attack"
+      ],
+      "path": "t_infinityedge.png",
+      "url": "https://cdn.metatft.com/file/metatft/items/t_infinityedge.png",
+      "sha256": "26b35524fdddc20389d90177a2cefeb4e07b83c5968bc04713e9420b34cfdf54"
+    },
+    {
+      "name": "Radiant Ionic Spark",
+      "api_name": "DA_IonicSparkRadiant",
+      "category": "radiant",
+      "components": [],
+      "tags": [
+        "Radiant",
+        "Item.Equippable.Item.Radiant",
+        "Item.Equippable.Category.Tank"
+      ],
+      "path": "t_ionicspark.png",
+      "url": "https://cdn.metatft.com/file/metatft/items/t_ionicspark.png",
+      "sha256": "5d444cb6beb149ccef5983ce4208b7c11816cbefac9f57187d9eccd74e77af4e"
+    },
+    {
+      "name": "Radiant Jeweled Gauntlet",
+      "api_name": "DA_JeweledGauntletRadiant",
+      "category": "radiant",
+      "components": [],
+      "tags": [
+        "Radiant",
+        "Item.Equippable.Item.Radiant",
+        "Item.Equippable.Category.Magic"
+      ],
+      "path": "t_jeweledgauntlet.png",
+      "url": "https://cdn.metatft.com/file/metatft/items/t_jeweledgauntlet.png",
+      "sha256": "b6ca34789a1a469b7d5e89e849a2005aa789a09f1fc293d25e5cfa8c2436a15f"
+    },
+    {
+      "name": "Radiant Kraken's Fury",
+      "api_name": "DA_KrakensFury_Radiant",
+      "category": "radiant",
+      "components": [],
+      "tags": [
+        "Radiant",
+        "Item.Equippable.Item.Radiant",
+        "Item.Equippable.Item.Stacking",
+        "Item.Equippable.Category.Attack"
+      ],
+      "path": "t_krakensfury.png",
+      "url": "https://cdn.metatft.com/file/metatft/items/t_krakensfury.png",
+      "sha256": "ac6ce343d497e64bab141d9bff4e69061f04175d0c135340f62e4d8636b47d52"
+    },
+    {
+      "name": "Radiant Last Whisper",
+      "api_name": "DA_LastWhisperRadiant",
+      "category": "radiant",
+      "components": [],
+      "tags": [
+        "Radiant",
+        "Item.Equippable.Item.Radiant",
+        "Item.Equippable.Category.Attack"
+      ],
+      "path": "t_lastwhisper.png",
+      "url": "https://cdn.metatft.com/file/metatft/items/t_lastwhisper.png",
+      "sha256": "d77481d83d68b00df45461975e9235b9d611ad0750ad43ad6dccd45eafc6510d"
+    },
+    {
+      "name": "Radiant Lucky Item Chest",
+      "api_name": "DA_RadiantLuckyItemChest",
+      "category": "radiant",
+      "components": [],
+      "tags": [
+        "Radiant",
+        "Item.Equippable.Consumable.Radiant"
+      ],
+      "path": "t_luckyitemchest.png",
+      "url": "https://cdn.metatft.com/file/metatft/items/t_luckyitemchest.png",
+      "sha256": "13a98565eedd8654b0f58d82a19808989a102de6d40def535ca69e5bdb7304b5"
+    },
+    {
+      "name": "Radiant Morellonomicon",
+      "api_name": "DA_MorellonomiconRadiant",
+      "category": "radiant",
+      "components": [],
+      "tags": [
+        "Radiant",
+        "Item.Equippable.Item.Radiant",
+        "Item.Equippable.Category.Magic",
+        "Item.Equippable.Item.Burn"
+      ],
+      "path": "t_morellonomicon.png",
+      "url": "https://cdn.metatft.com/file/metatft/items/t_morellonomicon.png",
+      "sha256": "18c544d55ed8a26f2c6e970b4acb8e8142a81eff078ad6ab8a8013b8dd6dbab4"
+    },
+    {
+      "name": "Radiant Nashor's Tooth",
+      "api_name": "DA_NashorsToothRadiant",
+      "category": "radiant",
+      "components": [],
+      "tags": [
+        "Radiant",
+        "Item.Equippable.Item.Radiant",
+        "Item.Equippable.Category.Magic"
+      ],
+      "path": "t_nashorstooth.png",
+      "url": "https://cdn.metatft.com/file/metatft/items/t_nashorstooth.png",
+      "sha256": "14b7eaed21367e5d4fd0723c8899c756d24260a0e74e9b0f28f521106e20a5c2"
+    },
+    {
+      "name": "Radiant Protector's Vow",
+      "api_name": "DA_ProtectorsVowRadiant",
+      "category": "radiant",
+      "components": [],
+      "tags": [
+        "Radiant",
+        "Item.Equippable.Item.Radiant",
+        "Item.Equippable.Category.Tank",
+        "Item.Equippable.Provides.Resource.Mana"
+      ],
+      "path": "t_protectorsvow.png",
+      "url": "https://cdn.metatft.com/file/metatft/items/t_protectorsvow.png",
+      "sha256": "70a9031f344bd1afff2e6f23619769ac56853517b20d339ebe3dd138a88bad52"
+    },
+    {
+      "name": "Radiant Quicksilver",
+      "api_name": "DA_QuicksilverRadiant",
+      "category": "radiant",
+      "components": [],
+      "tags": [
+        "Radiant",
+        "Item.Equippable.Item.Radiant",
+        "Item.Equippable.Category.Attack"
+      ],
+      "path": "t_quicksilver.png",
+      "url": "https://cdn.metatft.com/file/metatft/items/t_quicksilver.png",
+      "sha256": "e3ea6d4febba6e19997b0cba9ccb978e19fedb2a2489ac46d96d2901a898b68e"
+    },
+    {
+      "name": "Radiant Rabadon's Deathcap",
+      "api_name": "DA_RabadonsDeathcap_Radiant",
+      "category": "radiant",
+      "components": [],
+      "tags": [
+        "Radiant",
+        "Item.Equippable.Item.Radiant",
+        "Item.Equippable.Category.Magic"
+      ],
+      "path": "t_rabadonsdeathcap.png",
+      "url": "https://cdn.metatft.com/file/metatft/items/t_rabadonsdeathcap.png",
+      "sha256": "f10d0a6b95ff4b0f356ad4fbb2b6061686a7ff8b6662fdb25b033e6e9d736f6b"
+    },
+    {
+      "name": "Radiant Red Buff",
+      "api_name": "DA_RedBuffRadiant",
+      "category": "radiant",
+      "components": [],
+      "tags": [
+        "Radiant",
+        "Item.Equippable.Item.Radiant",
+        "Item.Equippable.Category.Attack",
+        "Item.Equippable.Item.Burn"
+      ],
+      "path": "t_redbuff.png",
+      "url": "https://cdn.metatft.com/file/metatft/items/t_redbuff.png",
+      "sha256": "feb36dd12daf029d0612953f10d289d8593ca753c0cc3a7e826cdeb02270abcf"
+    },
+    {
+      "name": "Radiant Spear of Shojin",
+      "api_name": "DA_SpearOfShojinRadiant",
+      "category": "radiant",
+      "components": [],
+      "tags": [
+        "Radiant",
+        "Item.Equippable.Item.Radiant",
+        "Item.Equippable.Category.Attack",
+        "Item.Equippable.Category.Magic",
+        "Item.Equippable.Provides.Resource.Mana"
+      ],
+      "path": "t_spearofshojin.png",
+      "url": "https://cdn.metatft.com/file/metatft/items/t_spearofshojin.png",
+      "sha256": "b65e877dddfb396c4b7db7afe0df9cb27b7c41a482c07a360980db90f04cf99e"
+    },
+    {
+      "name": "Radiant Spirit Visage",
+      "api_name": "DA_SpiritVisage_Radiant",
+      "category": "radiant",
+      "components": [],
+      "tags": [
+        "Radiant",
+        "Item.Equippable.Item.Radiant",
+        "Item.Equippable.Item.SpiritVisage",
+        "Item.Equippable.Category.Tank",
+        "Item.Equippable.Provides.Resource.Mana"
+      ],
+      "path": "t_spiritvisage.png",
+      "url": "https://cdn.metatft.com/file/metatft/items/t_spiritvisage.png",
+      "sha256": "b61a73f4ad1b13b9c3e60ff28d8dc39509541caf427bffb6c53e3670b081f6fd"
+    },
+    {
+      "name": "Radiant Steadfast Heart",
+      "api_name": "DA_SteadfastHeartRadiant",
+      "category": "radiant",
+      "components": [],
+      "tags": [
+        "Radiant",
+        "Item.Equippable.Item.Radiant",
+        "Item.Equippable.SteadfastHeart",
+        "Item.Equippable.Category.Tank"
+      ],
+      "path": "t_steadfastheart.png",
+      "url": "https://cdn.metatft.com/file/metatft/items/t_steadfastheart.png",
+      "sha256": "7cbf52cff7e00e143af79f3c9e7a03c57b6f2d9192e9f2eabe95de5fe241c64f"
+    },
+    {
+      "name": "Radiant Sterak's Gage",
+      "api_name": "DA_SteraksGageRadiant",
+      "category": "radiant",
+      "components": [],
+      "tags": [
+        "Radiant",
+        "Item.Equippable.Item.Radiant",
+        "Item.Equippable.Category.Attack"
+      ],
+      "path": "t_steraksgage.png",
+      "url": "https://cdn.metatft.com/file/metatft/items/t_steraksgage.png",
+      "sha256": "3e3c04fe3793e50e3aed093146226a83f41415c090b2cff2f4b2ea16f8548338"
+    },
+    {
+      "name": "Radiant Striker's Flail",
+      "api_name": "DA_StrikersFlailRadiant",
+      "category": "radiant",
+      "components": [],
+      "tags": [
+        "Radiant",
+        "Item.Equippable.Item.Radiant",
+        "Item.Equippable.Category.Attack",
+        "Item.Equippable.Category.Magic"
+      ],
+      "path": "t_strikersflail.png",
+      "url": "https://cdn.metatft.com/file/metatft/items/t_strikersflail.png",
+      "sha256": "f6ece2555ec74cc3f01a7a6c8778b11f394335b902141ced37ee0673258e1c53"
+    },
+    {
+      "name": "Radiant Sunfire Cape",
+      "api_name": "DA_SunfireCape_Radiant",
+      "category": "radiant",
+      "components": [],
+      "tags": [
+        "Item.Equippable.Item.Radiant",
+        "Item.Equippable.Category.Tank",
+        "Item.Equippable.Item.Burn"
+      ],
+      "path": "t_sunfirecape.png",
+      "url": "https://cdn.metatft.com/file/metatft/items/t_sunfirecape.png",
+      "sha256": "232f2d5bf29dba025d9c85969f1991b0d76c2e2a9fbe5c79d0c236aa843bfce8"
+    },
+    {
+      "name": "Radiant Thief's Gloves",
+      "api_name": "DA_ThiefsGlovesRadiant",
+      "category": "radiant",
+      "components": [],
+      "tags": [
+        "Radiant",
+        "Item.Equippable.Item.Radiant",
+        "Item.Equippable.Item.ThiefsGloves"
+      ],
+      "path": "t_thiefsgloves.png",
+      "url": "https://cdn.metatft.com/file/metatft/items/t_thiefsgloves.png",
+      "sha256": "ec3f3e1f258a931d8aa9d41139562923ac640dea0d106ca361693e237e498313"
+    },
+    {
+      "name": "Radiant Titan's Resolve",
+      "api_name": "DA_TitansResolve_Radiant",
+      "category": "radiant",
+      "components": [],
+      "tags": [
+        "Radiant",
+        "Item.Equippable.Item.Radiant",
+        "Item.Equippable.Item.Stacking",
+        "Item.Equippable.Category.Attack"
+      ],
+      "path": "t_titansresolve.png",
+      "url": "https://cdn.metatft.com/file/metatft/items/t_titansresolve.png",
+      "sha256": "1f8618171f5efe62ad7e3b3c1347d61cc665ae6a05cf8bc6fe37ccc540833f22"
+    },
+    {
+      "name": "Radiant Void Staff",
+      "api_name": "DA_VoidStaffRadiant",
+      "category": "radiant",
+      "components": [],
+      "tags": [
+        "Radiant",
+        "Item.Equippable.Item.Radiant",
+        "Item.Equippable.Category.Magic",
+        "Item.Equippable.Provides.Resource.Mana"
+      ],
+      "path": "t_voidstaff.png",
+      "url": "https://cdn.metatft.com/file/metatft/items/t_voidstaff.png",
+      "sha256": "a6d56e42766cdab81915a79c0b9b6bac90a7dbd4051e8657215fa48ec9b30967"
+    },
+    {
+      "name": "Radiant Warmog's Armor",
+      "api_name": "DA_WarmogsArmorRadiant",
+      "category": "radiant",
+      "components": [],
+      "tags": [
+        "Radiant",
+        "Item.Equippable.Item.Radiant",
+        "Item.Equippable.Category.Tank"
+      ],
+      "path": "t_warmogsarmor.png",
+      "url": "https://cdn.metatft.com/file/metatft/items/t_warmogsarmor.png",
+      "sha256": "c83ca51611a5f5029ac6dfb33f8c85ab63d18e0bb19782dc7d51e891836c2e43"
+    },
+    {
+      "name": "Randuin's Omen",
+      "api_name": "DA_RanduinsOmen",
+      "category": "support",
+      "components": [],
+      "tags": [
+        "Item.Equippable.Item.Support",
+        "Item.Equippable.CantReforge"
+      ],
+      "path": "t_randuinsomen.png",
+      "url": "https://cdn.metatft.com/file/metatft/items/t_randuinsomen.png",
+      "sha256": "3853dae2f8773bff0d67882c9b2ed9974f0013091bbc783991f10bf5b897a2ed"
+    },
+    {
+      "name": "Rapid Firecannon",
+      "api_name": "DA_Artifact_RapidFireCannon",
+      "category": "artifact",
+      "components": [],
+      "tags": [
+        "Artifact",
+        "Item.Equippable.Item.Artifact"
+      ],
+      "path": "t_artifact_rapidfirecannon.png",
+      "url": "https://cdn.metatft.com/file/metatft/items/t_artifact_rapidfirecannon.png",
+      "sha256": "80af2d887be20babf712462a8bf33483967cb8e276ef4ecd900cea75a2244e74"
+    },
+    {
+      "name": "Recurve Bow",
+      "api_name": "DA_Component_RecurveBow",
+      "category": "component",
+      "components": [],
+      "tags": [
+        "Component",
+        "Item.Equippable.Item.Component"
+      ],
+      "path": "t_component_recurvebow.png",
+      "url": "https://cdn.metatft.com/file/metatft/items/t_component_recurvebow.png",
+      "sha256": "2f7ebf1aa7b464574b84eb0ab59f4cf048572de0f8f294ef604d48e37b684761"
+    },
+    {
+      "name": "Red Buff",
+      "api_name": "DA_RedBuff",
+      "category": "completed",
+      "components": [
+        "Recurve Bow",
+        "Recurve Bow"
+      ],
+      "tags": [
+        "Item.Equippable.Item.Craftable",
+        "Item.Equippable.Category.Attack",
+        "Item.Equippable.Item.Burn"
+      ],
+      "path": "t_redbuff.png",
+      "url": "https://cdn.metatft.com/file/metatft/items/t_redbuff.png",
+      "sha256": "feb36dd12daf029d0612953f10d289d8593ca753c0cc3a7e826cdeb02270abcf"
+    },
+    {
+      "name": "Reforger",
+      "api_name": "DA_Reforger",
+      "category": "consumable",
+      "components": [],
+      "tags": [
+        "Item.Equippable.Consumable",
+        "Item.Equippable.Item.Reforger"
+      ],
+      "path": "t_reforger.png",
+      "url": "https://cdn.metatft.com/file/metatft/items/t_reforger.png",
+      "sha256": "8393c4e1e69e257844e5baa474c2d809057bf357bf12d14a272f188fc58b1371"
+    },
+    {
+      "name": "Renegade Emblem",
+      "api_name": "DA_Renegade19_Emblem",
+      "category": "emblem",
+      "components": [
+        "Frying Pan",
+        "Sparring Gloves"
+      ],
+      "tags": [
+        "Emblem",
+        "Item.Equippable.Item.Craftable",
+        "Item.Equippable.Item.Emblem"
+      ],
+      "path": "t_renegade_emblem.png",
+      "url": "https://cdn.metatft.com/file/metatft/items/t_renegade_emblem.png",
+      "sha256": "95126fa10ee23d1acd4cf38f817a3c49d4e1986adf13da3cc02ab76fba635394"
+    },
+    {
+      "name": "Rock Emblem",
+      "api_name": "DA_DemonVision19_Emblem",
+      "category": "emblem",
+      "components": [
+        "Spatula",
+        "Sparring Gloves"
+      ],
+      "tags": [
+        "Emblem",
+        "Item.Equippable.Item.Craftable",
+        "Item.Equippable.Item.Emblem"
+      ],
+      "path": "t_demonvision19_emblem.png",
+      "url": "https://cdn.metatft.com/file/metatft/items/t_demonvision19_emblem.png",
+      "sha256": "0b544feb139e187c9cc6ab84762a1f99a8e1dc07ad8aaa8e325769b5094629f4"
+    },
+    {
+      "name": "Salvager",
+      "api_name": "DA_ScissorSalvager",
+      "category": "consumable",
+      "components": [],
+      "tags": [
+        "Item.Equippable.Consumable",
+        "Item.Equippable.Item.Salvager"
+      ],
+      "path": "t_scissorsalvager.png",
+      "url": "https://cdn.metatft.com/file/metatft/items/t_scissorsalvager.png",
+      "sha256": "d5a36db9a847d226279819b1f09391dbf0579de43210dbe17848ca7051827009"
+    },
+    {
+      "name": "Scroll of Heavenly Prayer",
+      "api_name": "DA_Heavenscale19_HeavenlyPrayer",
+      "category": "special",
+      "components": [],
+      "tags": [
+        "Item.Equippable.Item.Set19.Heavenscale.SafeItem",
+        "Item.Equippable.CantReforge"
+      ],
+      "path": "t_guofeng19_heavenlyscroll_itemicon.png",
+      "url": "https://cdn.metatft.com/file/metatft/items/t_guofeng19_heavenlyscroll_itemicon.png",
+      "sha256": "e7f02e5a0ac58e4fc46f4080a8dacb57ead9dcb11d009c82c76654ff87c9e2df"
+    },
+    {
+      "name": "Scroll of The Beast",
+      "api_name": "DA_Heavenscale19_DangerousItem",
+      "category": "special",
+      "components": [],
+      "tags": [
+        "Item.Equippable.Item.Set19.Heavenscale.DangerousItem",
+        "Item.Equippable.CantReforge"
+      ],
+      "path": "t_guofeng19_beastscroll_itemicon.png",
+      "url": "https://cdn.metatft.com/file/metatft/items/t_guofeng19_beastscroll_itemicon.png",
+      "sha256": "820c73b854ccdbe2daed93722600b173525ac88a7f1c3bb6b9cf7e0ddaecc719"
+    },
+    {
+      "name": "Seeker's Armguard",
+      "api_name": "DA_Artifact_SeekersArmguard",
+      "category": "artifact",
+      "components": [],
+      "tags": [
+        "Artifact",
+        "Item.Equippable.Item.Artifact",
+        "Item.Equippable.Item.Stacking"
+      ],
+      "path": "t_artifact_seekersarmguard.png",
+      "url": "https://cdn.metatft.com/file/metatft/items/t_artifact_seekersarmguard.png",
+      "sha256": "46d7a9a45fac4b61096460fd4b311c3658ba8a323c1f2b6feb658e69593ce025"
+    },
+    {
+      "name": "Silvermere Dawn",
+      "api_name": "DA_Artifact_SilvermereDawn",
+      "category": "artifact",
+      "components": [],
+      "tags": [
+        "Artifact",
+        "Item.Equippable.Item.Artifact"
+      ],
+      "path": "t_artifact_silvermeredawn.png",
+      "url": "https://cdn.metatft.com/file/metatft/items/t_artifact_silvermeredawn.png",
+      "sha256": "be7974a433beebcb7c60cdea19bc8f12027bf4e8c747eb90831a87911b32b1ba"
+    },
+    {
+      "name": "Slayer Emblem",
+      "api_name": "DA_Mosher19_Emblem",
+      "category": "emblem",
+      "components": [
+        "Frying Pan",
+        "Negatron Cloak"
+      ],
+      "tags": [
+        "Emblem",
+        "Item.Equippable.Item.Craftable",
+        "Item.Equippable.Item.Emblem"
+      ],
+      "path": "t_slayer19_emblem.png",
+      "url": "https://cdn.metatft.com/file/metatft/items/t_slayer19_emblem.png",
+      "sha256": "f06d045e3426481fbd4d1a9019336c6a09d66b516bd822aa4c680085adddfdb4"
+    },
+    {
+      "name": "Small Encore",
+      "api_name": "DA_IonicSpark19_LesserEncore",
+      "category": "consumable",
+      "components": [],
+      "tags": [
+        "Consumable",
+        "Item.Equippable.Consumable"
+      ],
+      "path": "t_ionicspark19_lesserencore.png",
+      "url": "https://cdn.metatft.com/file/metatft/items/t_ionicspark19_lesserencore.png",
+      "sha256": "4cd02171f4c6fd0a6160f177b63bbeacfdaf7bc22ff1c72bb773dead1ae45b59"
+    },
+    {
+      "name": "Sniper's Focus",
+      "api_name": "DA_Artifact_SnipersFocus",
+      "category": "artifact",
+      "components": [],
+      "tags": [
+        "Artifact",
+        "Item.Equippable.Item.Artifact"
+      ],
+      "path": "t_artifact_snipersfocus.png",
+      "url": "https://cdn.metatft.com/file/metatft/items/t_artifact_snipersfocus.png",
+      "sha256": "1b805786dab25079591ff10d4e090d0ae4dc8161a4538b11201ba2068f6c8d9c"
+    },
+    {
+      "name": "Sona's Homemade Cookies",
+      "api_name": "DA_IonicSpark19_SonaConsumable",
+      "category": "consumable",
+      "components": [],
+      "tags": [
+        "Consumable",
+        "Item.Equippable.Consumable.IonicSparkBoost"
+      ],
+      "path": "t_ionicspark19_sonaconsumable.png",
+      "url": "https://cdn.metatft.com/file/metatft/items/t_ionicspark19_sonaconsumable.png",
+      "sha256": "3a512b627cb87d009772855d92b7de6c655873729b43da34574f487ee7ea152b"
+    },
+    {
+      "name": "Sparring Gloves",
+      "api_name": "DA_Component_SparringGloves",
+      "category": "component",
+      "components": [],
+      "tags": [
+        "Component",
+        "Item.Equippable.Item.Component"
+      ],
+      "path": "t_component_sparringgloves.png",
+      "url": "https://cdn.metatft.com/file/metatft/items/t_component_sparringgloves.png",
+      "sha256": "0b248cc7cee4ff36de9e9e42742cfa1963bda031fa8e0ad8c17e80774dae831e"
+    },
+    {
+      "name": "Spatula",
+      "api_name": "DA_Component_Spatula",
+      "category": "component",
+      "components": [],
+      "tags": [
+        "Component",
+        "Item.Equippable.Item.Component.SpatOrPan",
+        "Item.Equippable.Item.Component"
+      ],
+      "path": "t_component_spatula.png",
+      "url": "https://cdn.metatft.com/file/metatft/items/t_component_spatula.png",
+      "sha256": "c814e8416befffe5e64b3f58c79dcb986a148bae4dc9ea7487815bc93c4802b7"
+    },
+    {
+      "name": "Spear of Shojin",
+      "api_name": "DA_SpearOfShojin",
+      "category": "completed",
+      "components": [
+        "Tear Of The Goddess",
+        "B.F. Sword"
+      ],
+      "tags": [
+        "Item.Equippable.Item.Craftable",
+        "Item.Equippable.Category.Attack",
+        "Item.Equippable.Category.Magic",
+        "Item.Equippable.Provides.Resource.Mana"
+      ],
+      "path": "t_spearofshojin.png",
+      "url": "https://cdn.metatft.com/file/metatft/items/t_spearofshojin.png",
+      "sha256": "b65e877dddfb396c4b7db7afe0df9cb27b7c41a482c07a360980db90f04cf99e"
+    },
+    {
+      "name": "Spirit Visage",
+      "api_name": "DA_SpiritVisage",
+      "category": "completed",
+      "components": [
+        "Giant's Belt",
+        "Tear Of The Goddess"
+      ],
+      "tags": [
+        "Item.Equippable.Item.Craftable",
+        "Item.Equippable.Item.SpiritVisage",
+        "Item.Equippable.Category.Tank",
+        "Item.Equippable.Provides.Resource.Mana"
+      ],
+      "path": "t_spiritvisage.png",
+      "url": "https://cdn.metatft.com/file/metatft/items/t_spiritvisage.png",
+      "sha256": "b61a73f4ad1b13b9c3e60ff28d8dc39509541caf427bffb6c53e3670b081f6fd"
+    },
+    {
+      "name": "Statikk Shiv",
+      "api_name": "DA_Artifact_StatikkShiv",
+      "category": "artifact",
+      "components": [],
+      "tags": [
+        "Artifact",
+        "Item.Equippable.Item.Artifact"
+      ],
+      "path": "t_artifact_statikkshiv.png",
+      "url": "https://cdn.metatft.com/file/metatft/items/t_artifact_statikkshiv.png",
+      "sha256": "7ab637bfdb904efd8c05873e0129cc03bbe1a474b1a81730d2f61c24443e6b68"
+    },
+    {
+      "name": "Steadfast Heart",
+      "api_name": "DA_SteadfastHeart",
+      "category": "completed",
+      "components": [
+        "Chain Vest",
+        "Sparring Gloves"
+      ],
+      "tags": [
+        "Item.Equippable.Item.Craftable",
+        "Item.Equippable.SteadfastHeart",
+        "Item.Equippable.Category.Tank"
+      ],
+      "path": "t_steadfastheart.png",
+      "url": "https://cdn.metatft.com/file/metatft/items/t_steadfastheart.png",
+      "sha256": "7cbf52cff7e00e143af79f3c9e7a03c57b6f2d9192e9f2eabe95de5fe241c64f"
+    },
+    {
+      "name": "Sterak's Gage",
+      "api_name": "DA_SteraksGage",
+      "category": "completed",
+      "components": [
+        "B.F. Sword",
+        "Giant's Belt"
+      ],
+      "tags": [
+        "Item.Equippable.Item.Craftable",
+        "Item.Equippable.Category.Attack"
+      ],
+      "path": "t_steraksgage.png",
+      "url": "https://cdn.metatft.com/file/metatft/items/t_steraksgage.png",
+      "sha256": "3e3c04fe3793e50e3aed093146226a83f41415c090b2cff2f4b2ea16f8548338"
+    },
+    {
+      "name": "Striker's Flail",
+      "api_name": "DA_StrikersFlail",
+      "category": "completed",
+      "components": [
+        "Giant's Belt",
+        "Sparring Gloves"
+      ],
+      "tags": [
+        "Item.Equippable.Item.Craftable",
+        "Item.Equippable.Category.Attack",
+        "Item.Equippable.Category.Magic"
+      ],
+      "path": "t_strikersflail.png",
+      "url": "https://cdn.metatft.com/file/metatft/items/t_strikersflail.png",
+      "sha256": "f6ece2555ec74cc3f01a7a6c8778b11f394335b902141ced37ee0673258e1c53"
+    },
+    {
+      "name": "Sunfire Cape",
+      "api_name": "DA_SunfireCape",
+      "category": "completed",
+      "components": [
+        "Chain Vest",
+        "Giant's Belt"
+      ],
+      "tags": [
+        "Item.Equippable.Item.Craftable",
+        "Item.Equippable.Category.Tank",
+        "Item.Equippable.Item.Burn"
+      ],
+      "path": "t_sunfirecape.png",
+      "url": "https://cdn.metatft.com/file/metatft/items/t_sunfirecape.png",
+      "sha256": "232f2d5bf29dba025d9c85969f1991b0d76c2e2a9fbe5c79d0c236aa843bfce8"
+    },
+    {
+      "name": "Swiftstriker Emblem",
+      "api_name": "DA_Swiftstriker19_Emblem",
+      "category": "emblem",
+      "components": [
+        "Frying Pan",
+        "Recurve Bow"
+      ],
+      "tags": [
+        "Emblem",
+        "Item.Equippable.Item.Craftable",
+        "Item.Equippable.Item.Emblem"
+      ],
+      "path": "t_swiftstriker19_emblem.png",
+      "url": "https://cdn.metatft.com/file/metatft/items/t_swiftstriker19_emblem.png",
+      "sha256": "ff789b7f4ea7010485ceeb9d1419d4b5dd74ce82c5a6912e42bae6ff910cf4e6"
+    },
+    {
+      "name": "Tactician's Cape",
+      "api_name": "DA_TacticiansCape",
+      "category": "completed",
+      "components": [
+        "Spatula",
+        "Frying Pan"
+      ],
+      "tags": [
+        "Item.Equippable.Item.Craftable",
+        "Item.Equippable.Item.Tacticians"
+      ],
+      "path": "t_tacticianscape.png",
+      "url": "https://cdn.metatft.com/file/metatft/items/t_tacticianscape.png",
+      "sha256": "1f82d52d79924e653505b44bae82626604d963b7a53a980e934d5f3495a28e05"
+    },
+    {
+      "name": "Tacticians Crown",
+      "api_name": "DA_TacticiansCrown",
+      "category": "completed",
+      "components": [
+        "Spatula",
+        "Spatula"
+      ],
+      "tags": [
+        "Item.Equippable.Item.Craftable",
+        "Item.Equippable.Item.Tacticians"
+      ],
+      "path": "t_tacticianscrown.png",
+      "url": "https://cdn.metatft.com/file/metatft/items/t_tacticianscrown.png",
+      "sha256": "60a812f5dcdb06e405f871d76c731d83feaf4f87f5f2a84add0f7846228031d2"
+    },
+    {
+      "name": "Tacticians Shield",
+      "api_name": "DA_TacticiansShield",
+      "category": "completed",
+      "components": [
+        "Frying Pan",
+        "Frying Pan"
+      ],
+      "tags": [
+        "Item.Equippable.Item.Craftable",
+        "Item.Equippable.Item.Tacticians"
+      ],
+      "path": "t_tacticiansshield.png",
+      "url": "https://cdn.metatft.com/file/metatft/items/t_tacticiansshield.png",
+      "sha256": "7184ae8fa92faf56acbbb6a9801d8ca274410e62aa4a335c804153008e6e37ea"
+    },
+    {
+      "name": "Talisman of Ascension",
+      "api_name": "DA_Item_Artifact_TalismanOfAscension",
+      "category": "artifact",
+      "components": [],
+      "tags": [
+        "Artifact",
+        "Item.Equippable.Item.Artifact"
+      ],
+      "path": "t_artifact_talismanofascension.png",
+      "url": "https://cdn.metatft.com/file/metatft/items/t_artifact_talismanofascension.png",
+      "sha256": "6fc5d705a8e0643009521c2941527cc7f6fb9ab358e6d4b0301afdf17109d329"
+    },
+    {
+      "name": "Tear Of The Goddess",
+      "api_name": "DA_Component_TearOfTheGoddess",
+      "category": "component",
+      "components": [],
+      "tags": [
+        "Component",
+        "Item.Equippable.Item.Component",
+        "Item.Equippable.Provides.Resource.Mana"
+      ],
+      "path": "t_component_tearofthegoddess.png",
+      "url": "https://cdn.metatft.com/file/metatft/items/t_component_tearofthegoddess.png",
+      "sha256": "c3e474fe30a14ac91746e16a6508542a29e5d1c7f58a6b9bc085ec98aaeb38bc"
+    },
+    {
+      "name": "The Indomitable",
+      "api_name": "DA_Artifact_TheIndomitable",
+      "category": "artifact",
+      "components": [],
+      "tags": [
+        "Artifact",
+        "Item.Equippable.Item.Artifact"
+      ],
+      "path": "t_artifact_theindomitable.png",
+      "url": "https://cdn.metatft.com/file/metatft/items/t_artifact_theindomitable.png",
+      "sha256": "8c95256c16c51ceba0b4481d65ed664357dd2f819f3969b661d106a98219d13f"
+    },
+    {
+      "name": "Thief's Gloves",
+      "api_name": "DA_ThiefsGloves",
+      "category": "completed",
+      "components": [
+        "Sparring Gloves",
+        "Sparring Gloves"
+      ],
+      "tags": [
+        "Item.Equippable.Item.Craftable",
+        "Item.Equippable.Item.ThiefsGloves"
+      ],
+      "path": "t_thiefsgloves.png",
+      "url": "https://cdn.metatft.com/file/metatft/items/t_thiefsgloves.png",
+      "sha256": "ec3f3e1f258a931d8aa9d41139562923ac640dea0d106ca361693e237e498313"
+    },
+    {
+      "name": "Tiny Champion Duplicator",
+      "api_name": "TFT_Consumable_ChampionDuplicator_I",
+      "category": "consumable",
+      "components": [],
+      "tags": [
+        "Consumable",
+        "Item.Equippable.Consumable",
+        "Item.Equippable.Item.Duplicator"
+      ],
+      "path": "t_consumable_tinychampionduplicator.png",
+      "url": "https://cdn.metatft.com/file/metatft/items/t_consumable_tinychampionduplicator.png",
+      "sha256": "dfb96464adb419f13d2907b370512ff945935d811c948a89e0813a063fc6da8b"
+    },
+    {
+      "name": "Titan's Resolve",
+      "api_name": "DA_TitansResolve",
+      "category": "completed",
+      "components": [
+        "Recurve Bow",
+        "Chain Vest"
+      ],
+      "tags": [
+        "Item.Equippable.Item.Craftable",
+        "Item.Equippable.Item.Stacking",
+        "Item.Equippable.Category.Attack"
+      ],
+      "path": "t_titansresolve.png",
+      "url": "https://cdn.metatft.com/file/metatft/items/t_titansresolve.png",
+      "sha256": "1f8618171f5efe62ad7e3b3c1347d61cc665ae6a05cf8bc6fe37ccc540833f22"
+    },
+    {
+      "name": "Titanic Hydra",
+      "api_name": "DA_Artifact_TitanicHydra",
+      "category": "artifact",
+      "components": [],
+      "tags": [
+        "Artifact",
+        "Item.Equippable.Item.Artifact"
+      ],
+      "path": "t_artifact_titanichydra.png",
+      "url": "https://cdn.metatft.com/file/metatft/items/t_artifact_titanichydra.png",
+      "sha256": "1a9ca32de47167a189e2bd182de4b60f1976f98c52ee2d4e5273d162d0b4283d"
+    },
+    {
+      "name": "True Damage Emblem",
+      "api_name": "DA_TrueDamage19_Emblem",
+      "category": "emblem",
+      "components": [],
+      "tags": [
+        "Emblem",
+        "Item.Equippable.Item.Emblem.Elusive",
+        "Item.Equippable.Item.Set19.TrueDamageEmblem"
+      ],
+      "path": "t_truedamage19_emblem.png",
+      "url": "https://cdn.metatft.com/file/metatft/items/t_truedamage19_emblem.png",
+      "sha256": "a93932cfa7855fc761af09581ce3dbfa9a529fc5d8e6d8c12fece257f5c096e1"
+    },
+    {
+      "name": "True Damage Prismatic Quest",
+      "api_name": "DA_TrueDamage19_PrismaticQuestItem",
+      "category": "special",
+      "components": [],
+      "tags": [
+        "Item.Equippable.Item.Set19.PrismaticQuestItem",
+        "Item.Equippable.RemovedOnBench"
+      ],
+      "path": "t_traiticon_19_truedamage.png",
+      "url": "https://cdn.metatft.com/file/metatft/items/t_traiticon_19_truedamage.png",
+      "sha256": "93717b8fd8b005b6ecda934187eec4ec6540994437fd59108348b19b0bc6f7eb"
+    },
+    {
+      "name": "Void Gauntlet",
+      "api_name": "DA_Artifact_VoidGauntlet",
+      "category": "artifact",
+      "components": [],
+      "tags": [
+        "Artifact",
+        "Item.Equippable.Item.Artifact"
+      ],
+      "path": "t_artifact_voidgauntlet.png",
+      "url": "https://cdn.metatft.com/file/metatft/items/t_artifact_voidgauntlet.png",
+      "sha256": "176d2d0343f689d691b424bf9066863fad5b21c7f2e10a38e6ec58cc57e7004d"
+    },
+    {
+      "name": "Void Staff",
+      "api_name": "DA_VoidStaff",
+      "category": "completed",
+      "components": [
+        "Recurve Bow",
+        "Tear Of The Goddess"
+      ],
+      "tags": [
+        "Item.Equippable.Item.Craftable",
+        "Item.Equippable.Category.Magic",
+        "Item.Equippable.Provides.Resource.Mana"
+      ],
+      "path": "t_voidstaff.png",
+      "url": "https://cdn.metatft.com/file/metatft/items/t_voidstaff.png",
+      "sha256": "a6d56e42766cdab81915a79c0b9b6bac90a7dbd4051e8657215fa48ec9b30967"
+    },
+    {
+      "name": "Warmog's Armor",
+      "api_name": "DA_WarmogsArmor",
+      "category": "completed",
+      "components": [
+        "Giant's Belt",
+        "Giant's Belt"
+      ],
+      "tags": [
+        "Item.Equippable.Item.Craftable",
+        "Item.Equippable.Category.Tank"
+      ],
+      "path": "t_warmogsarmor.png",
+      "url": "https://cdn.metatft.com/file/metatft/items/t_warmogsarmor.png",
+      "sha256": "c83ca51611a5f5029ac6dfb33f8c85ab63d18e0bb19782dc7d51e891836c2e43"
+    },
+    {
+      "name": "Wit's End",
+      "api_name": "DA_Artifact_WitsEnd",
+      "category": "artifact",
+      "components": [],
+      "tags": [
+        "Artifact",
+        "Item.Equippable.Item.Artifact"
+      ],
+      "path": "t_artifact_witsend.png",
+      "url": "https://cdn.metatft.com/file/metatft/items/t_artifact_witsend.png",
+      "sha256": "f86e5cc57c5f5e3d92627260a3543aa5cb10d9e1dc1cdde611292f2bfeefa623"
+    },
+    {
+      "name": "Zeke's Herald",
+      "api_name": "DA_ZekesHerald",
+      "category": "support",
+      "components": [],
+      "tags": [
+        "Item.Equippable.Item.Support",
+        "Item.Equippable.CantReforge"
+      ],
+      "path": "t_zekes_herald.png",
+      "url": "https://cdn.metatft.com/file/metatft/items/t_zekes_herald.png",
+      "sha256": "c383af992c475216cb122dbe4f70174692b0a265038518c754ece5c3723b01aa"
+    },
+    {
+      "name": "Zhonya's Paradox",
+      "api_name": "DA_Artifact_ZhonyasParadox",
+      "category": "artifact",
+      "components": [],
+      "tags": [
+        "Artifact",
+        "Item.Equippable.Item.Artifact"
+      ],
+      "path": "t_artifact_zhonyasparadox.png",
+      "url": "https://cdn.metatft.com/file/metatft/items/t_artifact_zhonyasparadox.png",
+      "sha256": "d35bb76644a8ecdc434b590aca0fdea48f068034dbed50bdf8af5f574503683c"
+    },
+    {
+      "name": "Zz'Rot Portal",
+      "api_name": "DA_ZZRotPortal",
+      "category": "support",
+      "components": [],
+      "tags": [
+        "Item.Equippable.Item.Support",
+        "Item.Equippable.CantReforge"
+      ],
+      "path": "t_zzrotportal.png",
+      "url": "https://cdn.metatft.com/file/metatft/items/t_zzrotportal.png",
+      "sha256": "2b4ff7ea137efb6b8f9ed999fed5dce9af76c72b35b38829adf1321840b0c1f8"
+    }
+  ]
+}
