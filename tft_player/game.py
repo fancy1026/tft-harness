@@ -116,6 +116,42 @@ import threading as _threading  # noqa: E402
 _threading.Thread(target=_kill_switch, daemon=True, name='f8-kill-switch').start()
 
 
+def clear_above(hwnd) -> int:
+    """Minimize the ordinary windows stacked above the client that cover part of it (2026-12-13: the MetaTFT companion
+    app sat over the client's results screen while the client was the foreground window, and the climb waited 30
+    minutes). Always-on-top windows (our overlay, input popups) and our own processes are left. -> how many."""
+    import os
+    import win32con
+    try:
+        cl, ct, cr, cb = win32gui.GetWindowRect(hwnd)
+    except Exception:
+        return 0
+    above, me = [], os.getpid()
+
+    def walk(h, _):
+        if h == hwnd:
+            return False
+        if win32gui.IsWindowVisible(h) and not win32gui.IsIconic(h):
+            l, t, r, b = win32gui.GetWindowRect(h)
+            cover = max(0, min(r, cr) - max(l, cl)) * max(0, min(b, cb) - max(t, ct))
+            topmost = win32gui.GetWindowLong(h, win32con.GWL_EXSTYLE) & win32con.WS_EX_TOPMOST
+            pid = win32process.GetWindowThreadProcessId(h)[1]
+            if cover > 0.25 * (cr - cl) * (cb - ct) and not topmost and pid != me and win32gui.GetWindowText(h) \
+                    and win32gui.GetClassName(h) not in ('Progman', 'WorkerW', 'Shell_TrayWnd'):
+                above.append(h)
+        return True
+    try:
+        win32gui.EnumWindows(walk, None)
+    except Exception:
+        pass                                    # EnumWindows raises when the callback stops it
+    for h in above:
+        try:
+            win32gui.ShowWindow(h, win32con.SW_MINIMIZE)
+        except Exception:
+            pass
+    return len(above)
+
+
 def bring_to_front(hwnd) -> bool:
     """Put the TFT window in front (test runs only: the machine is dedicated to TFT)."""
     import win32con

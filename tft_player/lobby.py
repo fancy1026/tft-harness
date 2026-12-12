@@ -184,6 +184,10 @@ class _Desktop:
             raise LobbyError('TFT client is not running')
         if win32gui.GetForegroundWindow() != c.hwnd and not bring_to_front(c.hwnd):
             raise LobbyError('TFT client is not visible in front; screen unreadable')
+        from tft_player.game import clear_above
+        if clear_above(c.hwnd):
+            import time
+            time.sleep(0.5)
         frame = np.asarray(ImageGrab.grab(bbox=(c.left, c.top, c.left+c.width, c.top+c.height)))
         self.frame = frame
         if not hasattr(self, 'reader'):
