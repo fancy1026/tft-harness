@@ -103,7 +103,7 @@ def radiant_twin(a, b):
     "Radiant Giant Slayer" and failed; 5-3, log 2013: the Radiant one landed and Elder Dragon's row read "Giant Slayer",
     reported missing)."""
     plain = lambda n: re.sub(r'^Radiant\s+', '', re.sub(r'\s*\(.*$', '', n or ''))
-    return bool(a) and bool(b) and a != b and plain(a) == plain(b) and plain(a) != ''
+    return bool(a) and bool(b) and a != b and plain(a).lower() == plain(b).lower() and plain(a) != ''
 
 
 def held_after_give(items, item, done=None):
@@ -477,6 +477,24 @@ def _radiant_match(crops):
     return None
 
 
+def _top_two(S, names):
+    """Per row of S (crops x references named `names`): the best score and the best score of another item - a
+    reference of the same item or its Radiant twin (the same picture) is no rival (run 20261212-204055: Morellonomicon
+    read 0.93 against its art and 0.93 against Radiant Morellonomicon's, a lead of 0, so it stayed 'unknown' and
+    every give of it counted missing)."""
+    top = S.max(axis=1)
+    k = S.argmax(axis=1)
+    second, seen = np.full(len(S), -1.0), {}
+    for i in range(len(S)):
+        n0 = names[int(k[i])]
+        if n0 not in seen:
+            seen[n0] = [j for j, n in enumerate(names) if n != n0 and not radiant_twin(n, n0)]
+        rivals = seen[n0]
+        if rivals:
+            second[i] = S[i, rivals].max()
+    return top, second
+
+
 def identify_best(crops):
     """The best-named of several crops of one icon (small shifts): (name or 'unknown', score,
     index of the crop). One matrix product for all of them."""
@@ -488,8 +506,7 @@ def identify_best(crops):
         per = np.full((len(crops), len(gnames)), -1.0)
         for j in range(len(gnames)):
             per[:, j] = S[:, gidx == j].max(axis=1)
-        srt = np.sort(per, axis=1)
-        top, second = srt[:, -1], (srt[:, -2] if per.shape[1] > 1 else np.full(len(crops), -1.0))
+        top, second = _top_two(per, gnames)
         ok = (top >= GAME_MATCH) & (top - second >= GAME_MARGIN)
         k = int(np.argmax(np.where(ok, top, -1)))
         if ok[k]:
@@ -499,7 +516,7 @@ def identify_best(crops):
         best = ('unknown', float(top[k]), k)
     names, bank = _icon_bank(24)
     S = V @ bank.T
-    srt = np.sort(S, axis=1)
+    srt = np.stack(_top_two(S, names)[::-1], axis=1)
     # official art: near-identical, or clearly the only candidate (a stack counter or count badge
     # over the icon lowers the score but not the lead: Titan's Resolve 0.83, 0.47 ahead). Checked
     # on held-out icons and 250 tooltip-named bench crops: no wrong name.
