@@ -155,6 +155,17 @@ def bring_to_front(hwnd) -> bool:
         except Exception:
             pass
         time.sleep(0.15)
+    fg = win32gui.GetForegroundWindow()
+    if fg != hwnd and fg and not _shell_flyout(fg):
+        # another app's window keeps the foreground (2026-12-13: the MetaTFT companion app opened over the client at
+        # the end of a game and the loop waited 30 min on "TFT client phase EndOfGame"): it is minimized, not closed
+        try:
+            win32gui.ShowWindow(fg, win32con.SW_MINIMIZE)
+            time.sleep(0.3)
+            win32gui.SetForegroundWindow(hwnd)
+        except Exception:
+            pass
+        time.sleep(0.15)
     return win32gui.GetForegroundWindow() == hwnd
 
 
