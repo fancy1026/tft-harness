@@ -22,6 +22,7 @@ import cv2
 import numpy as np
 
 from tft_player.catalog import CATALOG
+from tft_player.lang import CJK, match_zh, to_en
 from tft_player.meta import META
 
 # ---- regions in 1080p pixels -------------------------------------------------
@@ -194,7 +195,8 @@ def parse_board_count(text, level):
 def match_name(text, names, cutoff=0.75):
     t = re.sub(r"[^a-z'+]", '', text.lower())       # keep '+': "Trade Sector" != "Trade Sector+"
     if len(t) < 2:
-        return None
+        # a Chinese client's name that lang.to_en could not name exactly: the closest of these names in Chinese
+        return match_zh(text, names) if CJK.search(text or '') else None
     keys = {}
     for n in names:
         keys.setdefault(re.sub(r"[^a-z'+]", '', n.lower()), n)
@@ -388,7 +390,7 @@ class ScreenReader:
                 self._cache[box] = (fp, txt)
                 if key and (sc >= 0.9 or not txt):     # OCR is deterministic: same pixels, same text
                     self.memo.add(key, crop, txt)
-        return out
+        return [to_en(t) for t in out]          # a Chinese client's words in English (unchanged in English)
 
     def calibrate_hud(self, frame, span=(-240, 120), step=6):
         """Find the bottom HUD's offset on this frame: the x shifts (1080p px) at which both the level ("Lvl. 5") and
@@ -801,7 +803,7 @@ class ScreenReader:
         res = self._engine(small, use_cls=False)
         if res.boxes is None:
             return []
-        return [(t, (float(b[:, 0].mean() * k), float(b[:, 1].mean() * k))) for t, b in zip(res.txts, res.boxes)]
+        return [(to_en(t), (float(b[:, 0].mean() * k), float(b[:, 1].mean() * k))) for t, b in zip(res.txts, res.boxes)]
 
     @staticmethod
     def _maybe_title(frame, box):

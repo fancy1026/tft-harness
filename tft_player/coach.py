@@ -971,6 +971,8 @@ def opening_prompt():
             names=', '.join(c.name for c in fs['comps']), p=fs['commit_p'], by=fs['commit_by']), 1)
         if CLIMB:                        # the climb's game plan, as with a fixed comp (it changes only at checkpoints)
             text = text.replace(gs, GAME_PLAN.rstrip('\n') + GAME_STRATEGY_FLEX[1] + '\n\n', 1)
+    from tft_player.lang import MODEL_TEXT, chinese
+    text += MODEL_TEXT if chinese() else ''         # the client in Chinese: the model's text in Chinese too
     return text.replace('<SET>', str(CATALOG.set)).replace('<PATCH>', game_patch())
 
 

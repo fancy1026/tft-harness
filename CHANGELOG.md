@@ -1,5 +1,22 @@
 # Changelog
 
+## v0.4.0 - the game client in Chinese - 2026-12-12
+
+The harness plays with the TFT client in English or in Simplified Chinese (on the Oceania servers the client's
+Chinese is zh_MY: Riot Client > Settings > Teamfight Tactics > language). Tested in Chinese Normal games: queue,
+ready check, shop, units, items, augments, choices, the carousel and the end screen.
+
+- With the client in Chinese, everything the viewer sees is Chinese: the overlay (panel titles, steps, the client's
+  names of units, traits, items and augments) and the model's reasoning and strategy, which it is asked to write in
+  Simplified Chinese. The language is read from the client's setting (`TFT_LANG=zh` or `en` overrides it).
+- What the screen reads is turned into English before anything else sees it (`tft_player/lang.py`), so the model's
+  game state and every check stay in English. Text without Chinese is unchanged.
+- Names of units, traits, items and augments: `data/sources/names-zh.json`, built at install by
+  `tools/fetch_names_zh.py` from the client's own zh_MY text (Community Dragon) and MetaTFT's zh_cn and zh_tw lookups,
+  paired with the English names by game ID. The client's zh_MY mixes the mainland and Taiwan translations.
+- The fixed words the harness checks: choice titles, the settings menu, uses left, the game's refusals, the lobby
+  (普通匹配, 积分对战, 开始, 接受) and the end screen (第 N 名, 立即离开).
+
 ## v0.3.0 - Set 19 (patch 19.1, "Prismatic Tour") - 2026-12-10
 
 Tested in Set 19 Normal games; the last one (Illbeats Draven, Gemini 4 Neon) finished 1st.

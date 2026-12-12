@@ -10,6 +10,7 @@ echo Game data and icons ...
 .venv\Scripts\python tools\fetch_assets.py || exit /b 1
 echo MetaTFT data and reference files ...
 .venv\Scripts\python tools\fetch_meta.py || exit /b 1
+.venv\Scripts\python tools\fetch_names_zh.py || exit /b 1
 .venv\Scripts\python tools\build_reference.py || exit /b 1
 echo.
 echo Installed. Start a game with:  .venv\Scripts\python tools\play.py

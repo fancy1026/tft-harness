@@ -50,6 +50,27 @@ PANELS = {
 }
 
 
+
+def _chinese_text(tk):
+    """The client in Chinese: every text the overlay draws goes through lang.show() (names as the client shows them,
+    the overlay's own labels in Chinese). One wrap of the canvas, so no drawing code changes."""
+    from tft_player.lang import chinese, show
+    if not chinese() or getattr(tk.Canvas, '_tft_zh', False):
+        return
+    create, config = tk.Canvas.create_text, tk.Canvas.itemconfigure
+
+    def create_text(self, *a, **kw):
+        if 'text' in kw:
+            kw['text'] = show(kw['text'])
+        return create(self, *a, **kw)
+
+    def itemconfigure(self, item, cnf=None, **kw):
+        if 'text' in kw:
+            kw['text'] = show(kw['text'])
+        return config(self, item, cnf, **kw)
+    tk.Canvas.create_text, tk.Canvas.itemconfigure, tk.Canvas._tft_zh = create_text, itemconfigure, True
+
+
 def panel_rects(w, h):
     """The panels' boxes (x0, y0, x1, y1) in a w x h game frame: what lies under them is ours, not the game's."""
     s = h / 1080
@@ -879,6 +900,7 @@ class Overlay:
         except Exception:
             self.ok = False
             return
+        _chinese_text(tk)
         root = tk.Tk()
         root.withdraw()
         s = self.client.height / 1080
@@ -1034,6 +1056,7 @@ def preview(frame_path, panels, out_path, path=None):
     """Draw the panels over a recorded frame and save a PNG (design check, no game needed)."""
     import tkinter as tk
     from PIL import Image, ImageGrab, ImageTk
+    _chinese_text(tk)
     try:
         ctypes.windll.shcore.SetProcessDpiAwareness(2)     # window pixels = screen pixels for the grab
     except Exception:

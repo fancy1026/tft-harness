@@ -2,7 +2,8 @@
 
 An agent harness for language models to play full games of Teamfight Tactics.
 
-**Updated for Set 19** (patch 19.1). What changed: [CHANGELOG.md](CHANGELOG.md).
+**Updated for Set 19** (patch 19.1). Plays with the game client in English or Simplified Chinese. What changed:
+[CHANGELOG.md](CHANGELOG.md).
 
 - **Bring your own model.** Claude, ChatGPT, or any model with an API key: plug it in and see how well it plays.
 - **Patch-agnostic.** No strategy is hard-coded. The latest game data and meta stats load before every game, so a new

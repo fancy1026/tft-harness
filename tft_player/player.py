@@ -109,7 +109,7 @@ def code_version():
     import hashlib
     import subprocess
     root = Path(__file__).resolve().parent.parent
-    git = lambda *a: subprocess.run(['git', *a], cwd=root, capture_output=True, text=True, timeout=10).stdout
+    git = lambda *a: subprocess.run(['git', *a], cwd=root, capture_output=True, text=True, encoding='utf-8', errors='replace', timeout=10).stdout
     # status lines are 'XY path': not stripped as a whole, or the first line loses its leading space and its path its
     # first letter (benchmark game 20261018-110145: "ools/benchmark.py")
     diff = git('diff', 'HEAD', '--', 'tft_player', 'tools')
@@ -8863,7 +8863,7 @@ class Player:
         elif u.name is None and u.loc[0] == 'bench' and not combat and pre is not None and not REPLAY \
                 and getattr(getattr(self, 'phase', None), 'planning', False):
             self.ghost_check(u, pre, scr)
-        self.log(ev='identify', stage=scr.stage, unit=repr(u), name=name, stars=stars)
+        self.log(ev='identify', stage=scr.stage, unit=repr(u), name=name, stars=stars, panel=getattr(self.reader, 'last_panel_text', None) if not name else None)
         self.status_extra['identify'] = (f'read {u} from its info panel' if name
                                          else f'could not read the panel for {u}')
         self.live.event(scr.stage, 'identify', self.status_extra['identify'])

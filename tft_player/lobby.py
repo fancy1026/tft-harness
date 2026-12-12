@@ -150,9 +150,13 @@ def screen_state(hits, width, height):
             m = re.search(r'\b(IRON|BRONZE|SILVER|GOLD|PLATINUM|EMERALD|DIAMOND|MASTER|GRANDMASTER|CHALLENGER)(?:\s+(IV|III|II|I))?\s*$', t)
             if m:
                 rank = {'tier': m[1], 'division': m[2], 'lp': None}
+    home, start = has('PLAY', (.8, .87, 1, 1)), has('START', (.8, .87, 1, 1))
+    if has('BEGIN', (.8, .87, 1, 1)):
+        # the Chinese client's home PLAY and lobby START are one word (开始, tft_player/lang.py): a lobby shows its mode
+        home, start = home or mode is None, start or mode is not None
     return {'cards': cards, 'mode': mode, 'rank': rank,
-            'home': has('PLAY', (.8, .87, 1, 1)),
-            'start': has('START', (.8, .87, 1, 1)),
+            'home': home,
+            'start': start,
             'accept': has('ACCEPT', (.4, .58, .6, .69)),
             'declined': has('DECLINED', (.36, .43, .64, .5)),
             'hits': words}
