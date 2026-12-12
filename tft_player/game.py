@@ -714,7 +714,10 @@ class ScreenRecorder:
     Frames keep the times Desktop Duplication gives them: a constant frame rate filled the gaps with copies the
     encoder could not keep up with, and the video stopped 9-12 minutes in (games 80-88, "More than 10000 frames
     duplicated"; game 79, on the source's times, was whole)."""
-    ENCODERS = ('qsv', 'nvenc', 'amf', 'x264')
+    # gdi-*: the screen through GDI when desktop duplication has no free session ("Too many open duplication
+    # sessions": run 20261212-234626, a 1st place recorded nothing - the harness's own capture and another app held
+    # them); 25 fps at 2560x1600 with Quick Sync
+    ENCODERS = ('qsv', 'nvenc', 'amf', 'x264', 'gdi-qsv', 'gdi-x264')
     START_S = 3
 
     def __init__(self, path, output_idx=0, fps=15, encoders=ENCODERS):
@@ -736,6 +739,13 @@ class ScreenRecorder:
         import imageio_ffmpeg
         quality = '20' if self.hq else '28'
         grab = f'ddagrab=output_idx={self.output_idx}:framerate={self.fps}'
+        if enc.startswith('gdi-'):
+            pre = ['-f', 'gdigrab', '-framerate', str(self.fps), '-i', 'desktop']
+            scale = '' if self.hq else 'scale=-2:1080,'
+            codec = (['-vf', scale + 'format=nv12', '-c:v', 'h264_qsv', '-global_quality', quality] if enc == 'gdi-qsv' else
+                     ['-vf', scale + 'format=yuv420p', '-c:v', 'libx264', '-preset', 'ultrafast', '-crf', quality])
+            return ([imageio_ffmpeg.get_ffmpeg_exe(), '-hide_banner', '-loglevel', 'warning', '-y'] + pre + codec
+                    + (['-bf', '0'] if self.hq else []) + ['-movflags', '+frag_keyframe+empty_moov', str(self.path)])
         if enc == 'qsv':
             pre = ['-init_hw_device', 'd3d11va']
             graph = grab + ',hwmap=derive_device=qsv,vpp_qsv=' + ('format=nv12' if self.hq else 'w=-1:h=1080:format=nv12')
