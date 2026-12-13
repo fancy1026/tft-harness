@@ -257,7 +257,7 @@ def _ask_translation(texts):
     exe = sorted(_P(os.environ.get('LOCALAPPDATA', '')).glob('OpenAI/Codex/bin/*/codex.exe'))
     if not exe:
         return {}
-    prompt = ('Translate each item of this JSON list into Simplified Chinese for a Teamfight Tactics broadcast overlay. '
+    prompt = ('Translate each item of this JSON list into Simplified Chinese for a Teamfight Tactics (云顶之弈) broadcast overlay, in the words players on the mainland China (CN) server use. '
               'Keep names already in Chinese, numbers, hexes like (3, 2) and stage numbers like 3-2 unchanged. Use the '
               'usual Chinese TFT terms: roll/reroll = D牌, roll down = 大D, level up = 升级, buy XP = 买经验, interest = 利息, '
               'win/loss streak = 连胜/连败, carry = 主C, tank = 主坦, frontline = 前排, backline = 后排, econ = 运营, '

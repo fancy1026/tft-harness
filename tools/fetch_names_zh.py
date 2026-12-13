@@ -40,6 +40,15 @@ def build(tft_set):
     the client showed 生日团聚 and 超流行; zh_cn has 生日聚会 and 高能流行). All spellings go in."""
     en, cn, tw = (get(URL.format(tft_set=tft_set, locale=loc)) for loc in ('en_us', 'zh_cn', 'zh_tw'))
     names, shown = {}, {}
+    # What our overlay shows: the Chinese server's own names (MetaTFT zh_cn) for every unit, trait, item and augment -
+    # the owner, 2026-12-13: the client's zh_MY wording differs from the Chinese (CN) version players know. The
+    # client's spellings below are still read (names), and fill only what zh_cn lacks.
+    english = {x['apiName']: x['name'] for kind in KINDS for x in en.get(kind) or [] if x.get('name')}
+    for kind in KINDS:
+        for x in cn.get(kind) or []:
+            name, api = (x.get('name') or '').strip(), x.get('apiName')
+            if name and api in english and name != english[api]:
+                shown.setdefault(english[api], name)
     # The client's own translation first: Community Dragon's zh_my has no sets past 18, but its item list (items and
     # augments, by game ID) still names what carried over (2026-12-12: 塔楼 The Tower, 木偶化 Dummify, in neither lookup)
     english = {x['apiName']: x['name'] for kind in KINDS for x in en.get(kind) or [] if x.get('name')}
@@ -57,9 +66,7 @@ def build(tft_set):
                     continue
                 for spelling in dict.fromkeys([name, simplified(name)]):
                     names.setdefault(spelling, english[api])   # the first wins: a unit before its trait
-                # what the overlay shows: the client's names - units as in zh_cn, traits as in zh_tw (simplified)
-                if (kind == 'units') == (zh is cn):
-                    shown.setdefault(english[api], name if zh is cn else simplified(name))
+                shown.setdefault(english[api], simplified(name))       # only names zh_cn lacks
     return names, shown
 
 
