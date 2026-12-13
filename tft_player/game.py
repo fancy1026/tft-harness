@@ -17,7 +17,8 @@ from dataclasses import dataclass
 
 import numpy as np
 
-TFT_EXES = {'tftclient-win64-shipping.exe', 'tftclient.exe'}
+TFT_EXES = {'tftclient-win64-shipping.exe', 'tftclient.exe',
+            'league of legends.exe'}     # the game inside League (before patch 18.6; the Chinese server may still be)
 VK_F8 = 0x77
 VK_F7 = 0x76
 

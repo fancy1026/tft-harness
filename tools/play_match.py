@@ -104,12 +104,18 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('--games', type=int, default=1, help='full games to play in a row')
     ap.add_argument('--ranked', action='store_true', help='queue TFT Ranked (1100) instead of Normal (1090)')
+    ap.add_argument('--lang', choices=('en', 'zh'),
+                    help='the game client\'s language (default: read from the Riot Client, else Windows)')
+    ap.add_argument('--auto-queue', action='store_true',
+                    help='queue and accept by itself (the climb loop); by default the player queues and accepts')
     ap.add_argument('--normal', action='store_true', help=argparse.SUPPRESS)     # the default now
     ap.add_argument('--no-screenshots', action='store_true',
                     help="do not save screenshots in the game's folder (runs/<ts>); its log and the model "
                          'conversation are saved either way')
     ap.add_argument('--no-overlay', action='store_true', help='no on-screen explanation panels')
     args = ap.parse_args()
+    if args.lang:
+        os.environ["TFT_LANG"] = args.lang          # before tft_player.lang reads the client's setting
     os.environ['TFT_TEST_MODE'] = '0'
     if args.no_screenshots:
         os.environ['TFT_NO_SCREENSHOTS'] = '1'
@@ -242,6 +248,33 @@ def start_preparation(refresh):
     return t
 
 
+def wait_for_game(client, timeout=3600):
+    """The player queues and accepts in the client; the harness takes over when the game starts (the owner,
+    2026-12-13: "people have the freedom to manually click yes and then start the agent harness" - also the only way
+    on the Chinese server, whose Tencent client the harness does not drive). -> {'entered': bool}"""
+    print('Queue and accept in the TFT client yourself (any mode): the harness takes over when the game starts.',
+          flush=True)
+    end, said = time.time() + timeout, None
+    while time.time() < end:
+        try:
+            phase = client.phase()
+        except Exception:
+            phase = None
+        if phase in ('InProgress', 'GameStart', 'Reconnect'):
+            return {'entered': True, 'phase': phase}
+        if phase is None:
+            # no client state to read (the Chinese server's Tencent client keeps no log where the Riot one does): the
+            # game's window appearing is the start
+            from tft_player.game import find_client
+            if find_client():
+                return {'entered': True, 'phase': 'game window'}
+        if phase != said:
+            print(json.dumps({'waiting_for_game': phase}), flush=True)
+            said = phase
+        time.sleep(2)
+    return {'entered': False, 'why': f'no game started within {timeout // 60} min'}
+
+
 def play_one(client, args):
     from tft_player import coach
     from tft_player.lobby import enter_match
@@ -281,8 +314,11 @@ def play_one(client, args):
         refresh = refresh_meta()            # ~3 min of MetaTFT downloads, no model tokens: runs while we queue
         if coach._cli()[0]:
             prep = start_preparation(refresh)
-        res = enter_match(client, emit=lambda e: print(json.dumps(e), flush=True), timeout=1800,
-                          queue_id=1100 if args.ranked else 1090)   # Normal by default (the user, 2026-10-14)
+        if args.auto_queue:
+            res = enter_match(client, emit=lambda e: print(json.dumps(e), flush=True), timeout=1800,
+                              queue_id=1100 if args.ranked else 1090)   # Normal by default (the user, 2026-10-14)
+        else:
+            res = wait_for_game(client)
         if not res.get('entered'):
             coach.cut_preparation('no game started')
             return {'result': f'stopped: could not enter a match: {res}'}

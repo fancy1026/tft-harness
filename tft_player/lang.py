@@ -45,6 +45,8 @@ WORDS = [
     # the client around the game: lobby (tft_player/lobby.py) and the end of the game (tft_player/ending.py)
     ('普通匹配', 'NORMAL'),
     ('积分对战', 'RANKED'),
+    ('排位赛', 'RANKED'),                   # the Chinese server's (zh_cn) wording
+    ('匹配', 'NORMAL'),
     ('开始', 'BEGIN'),                     # the home screen's PLAY and the lobby's START: lobby.screen_state tells
     ('接受', 'ACCEPT'),
     ('拒绝', 'DECLINED'),
@@ -140,7 +142,12 @@ def chinese():
                 m = re.search(r'^\s*locale:\s*"?([a-z]{2})_', SETTINGS.read_text(encoding='utf-8'), re.M)
                 _chinese = bool(m) and m.group(1) == 'zh'
             except OSError:
-                _chinese = False
+                # no Riot Client settings (the Chinese server's Tencent client): Windows' display language decides
+                try:
+                    import ctypes
+                    _chinese = ctypes.windll.kernel32.GetUserDefaultUILanguage() & 0x3FF == 0x04
+                except Exception:
+                    _chinese = False
     return _chinese
 
 
