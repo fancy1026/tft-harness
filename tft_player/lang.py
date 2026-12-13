@@ -16,6 +16,9 @@ from __future__ import annotations
 
 import difflib
 import json
+import os
+import time
+import threading
 import re
 from pathlib import Path
 
@@ -182,4 +185,90 @@ def show(text):
         rx = re.compile('|'.join(rf'(?<![A-Za-z]){re.escape(k)}(?![A-Za-z])' for k in keys))
         _show = (rx, en_zh)
     rx, table = _show
+    if not PROSE.search(text):
+        return rx.sub(lambda m: table[m.group(0)], text)          # a label or names: the table alone
+    named = _names_only(text)                          # the translator gets the client's spelling of every name
+    if named in _tr:
+        return _tr[named]
+    _translate_later(named)
+    return text                                        # English until its translation arrives (a few seconds)
+
+
+_names_rx = [None]
+
+
+def _names_only(text):
+    """Unit, trait, item and augment names in the client's Chinese; the rest of the sentence left as it is."""
+    if _names_rx[0] is None:
+        try:
+            en_zh = dict(json.loads(NAMES.read_text(encoding='utf-8')).get('shown', {}))
+        except (OSError, ValueError):
+            en_zh = {}
+        for zh, en in names().items():
+            en_zh.setdefault(en, zh)
+        keys = sorted((k for k in en_zh if len(k) > 2), key=len, reverse=True)
+        _names_rx[0] = (re.compile('|'.join(rf'(?<![A-Za-z]){re.escape(k)}(?![A-Za-z])' for k in keys)), en_zh)
+    rx, table = _names_rx[0]
     return rx.sub(lambda m: table[m.group(0)], text)
+
+
+# The model reasons and writes in English (its data, notes and state are English; asked to write Chinese it played far
+# worse: games 92-94 8th, 8th, 7th against 1st in English - the owner, 2026-12-13: "keep the internal English and only
+# display Chinese"). What the overlay shows of its text is translated here, off the game's path: a worker thread asks
+# a small model, the overlay redraws when TRANSLATED changes.
+PROSE = re.compile(r'[A-Za-z]{2,}[^\n]*?\s[A-Za-z]{2,}[^\n]*?\s[A-Za-z]{2,}')    # three or more English words
+TRANSLATED = [0]
+_tr, _todo, _tr_lock = {}, [], threading.Lock()
+_worker = [None]
+
+
+def _translate_later(text):
+    with _tr_lock:
+        if text in _todo:
+            return
+        _todo.append(text)
+        if _worker[0] is None or not _worker[0].is_alive():
+            _worker[0] = threading.Thread(target=_translate_loop, daemon=True)
+            _worker[0].start()
+
+
+def _translate_loop():
+    while True:
+        time.sleep(0.5)
+        with _tr_lock:
+            batch, _todo[:] = _todo[:12], _todo[12:]
+        if not batch:
+            return
+        try:
+            out = _ask_translation(batch)
+        except Exception as e:
+            print(f'overlay translation failed: {e.__class__.__name__}: {e}')
+            out = {}
+        for k in batch:
+            _tr[k] = out.get(k) or k
+        TRANSLATED[0] += 1
+
+
+def _ask_translation(texts):
+    """{English text: Simplified Chinese} from one call to a small model (Codex, GPT-6 Luna, low effort: ~7 s)."""
+    import subprocess
+    import tempfile
+    from pathlib import Path as _P
+    exe = sorted(_P(os.environ.get('LOCALAPPDATA', '')).glob('OpenAI/Codex/bin/*/codex.exe'))
+    if not exe:
+        return {}
+    prompt = ('Translate each item of this JSON list into Simplified Chinese for a Teamfight Tactics broadcast overlay. '
+              'Keep names already in Chinese, numbers, hexes like (3, 2) and stage numbers like 3-2 unchanged. Use the '
+              'usual Chinese TFT terms: roll/reroll = D牌, roll down = 大D, level up = 升级, buy XP = 买经验, interest = 利息, '
+              'win/loss streak = 连胜/连败, carry = 主C, tank = 主坦, frontline = 前排, backline = 后排, econ = 运营, '
+              'augment = 海克斯强化, component = 散件, item = 装备, bench = 备战席, board = 棋盘, 2-star = 2星, '
+              'reroll comp = 赌狗阵容, fast 8 = 速8, HP = 血量, gold = 金币. Answer with only a JSON list of the translations, same order and length.\n'
+              + json.dumps(texts, ensure_ascii=False))
+    with tempfile.TemporaryDirectory(prefix='tft-zh-') as d:
+        r = subprocess.run([str(exe[-1]), 'exec', '-m', 'gpt-6-luna', '-c', 'model_reasoning_effort=low', '-s',
+                            'read-only', '--skip-git-repo-check', '-C', d, '-'], input=prompt, capture_output=True,
+                           text=True, encoding='utf-8', errors='replace', timeout=120,
+                           creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))
+    m = re.search(r'\[[\s\S]*\]', r.stdout or '')
+    got = json.loads(m.group(0)) if m else []
+    return {k: v for k, v in zip(texts, got) if isinstance(v, str) and v.strip()}

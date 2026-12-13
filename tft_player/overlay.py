@@ -51,6 +51,12 @@ PANELS = {
 
 
 
+def shown_version():
+    """Bumped by lang.py each time a translation of the model's text arrives (a Chinese client)."""
+    from tft_player import lang
+    return lang.TRANSLATED[0]
+
+
 def _chinese_text(tk):
     """The client in Chinese: every text the overlay draws goes through lang.show() (names as the client shows them,
     the overlay's own labels in Chinese). One wrap of the canvas, so no drawing code changes."""
@@ -1020,7 +1026,7 @@ class Overlay:
                 # redraw on change; while a row fades or the model thinks (the spinner turns), every tick
                 live = d.get('thinking') or any(
                     r[-1] and now - r[-1] < 1.1 for r in (d.get('rows') or d.get('steps') or []))
-                key = repr(d) + (str(round(now, 1)) if live else '')
+                key = repr(d) + (str(round(now, 1)) if live else '') + str(shown_version())   # a translation landed: redrawn
                 if state['drawn'].get(name) != key:
                     state['drawn'][name] = key
                     cv.delete('all')
