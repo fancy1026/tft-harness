@@ -1,5 +1,7 @@
 # TFT Harness
 
+English | [简体中文](README.zh-CN.md)
+
 An agent harness for language models to play full games of Teamfight Tactics.
 
 **Updated for Set 19** (patch 19.1). Plays with the game client in English or Simplified Chinese. What changed:
@@ -73,7 +75,7 @@ stopped by a harness or system fault are left out. Rounds 4-5 ran on TFT patch 1
 
 ## Running it
 
-Windows 10 or 11, TFT and the League client in English (names are read as text), Python 3.11, Chrome or Edge, and
+Windows 10 or 11, TFT in English or Simplified Chinese, Python 3.11, Chrome or Edge, and
 for a subscription Claude Code, Codex or Antigravity installed and logged in. Before each match the harness sets TFT to borderless
 fullscreen (your settings are backed up).
 
