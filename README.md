@@ -94,8 +94,12 @@ cd C:\tft-harness
 .venv\Scripts\python tools\play.py "Illbeats Draven" --model openrouter:<model id>    # API key: claude-key:, openai:, openrouter:
 ```
 
+Then queue and accept in the TFT client yourself, in any mode: the harness takes over when the game starts
+(`--auto-queue` queues a Normal game by itself, `--ranked` a Ranked one). This also works on the Chinese server's
+client; `--lang zh` or `--lang en` sets the language when it is not read from the Riot Client.
+
 An API key is asked for once. `--effort
-low|medium|high` sets how much the model reasons; `--games 3`, `--ranked`, `--no-screenshots` are optional. **F7**
+low|medium|high` sets how much the model reasons; `--games 3`, `--no-screenshots` are optional. **F7**
 pauses, **F8** stops all input. Each game is saved in `runs/` with every prompt, answer and screenshot.
 
 ## License
