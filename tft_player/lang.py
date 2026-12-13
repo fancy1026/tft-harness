@@ -65,7 +65,10 @@ def names():
     global _names
     if _names is None:
         try:
-            _names = json.loads(NAMES.read_text(encoding='utf-8')).get('names', {})
+            raw = json.loads(NAMES.read_text(encoding='utf-8')).get('names', {})
+            _names = {}                          # keys without spaces, as name_en looks them up ('珍藏财宝 III')
+            for zh, en in raw.items():
+                _names.setdefault(re.sub(r'\s', '', zh), en)
         except (OSError, ValueError):
             _names = {}
     return _names
