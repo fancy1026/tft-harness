@@ -67,7 +67,8 @@ class Comp:
 def steady_builds(builds):
     """Each unit's builds with the ones that need no emblem first, otherwise in MetaTFT's order: an emblem comes only
     from a Spatula or an augment, so a build with one is a situational build (the owner, 2026-12-13: the overlay
-    showed Jhin aiming for a Slayer Emblem - "prioritize non-situational")."""
+    showed Jhin aiming for a Slayer Emblem - "prioritize non-situational"). A situational comp, built around its
+    emblem, keeps MetaTFT's builds: someone who asks for it gets it as it is played."""
     def situational(b):
         return any(str(i).endswith('Emblem') for i in b.get('items') or [])
     def steady(bs):
@@ -85,7 +86,8 @@ class Meta:
         self.fetched_at = d.get('fetched_at')
         self.augments: dict = d.get('augments') or {}
         self.comps = {cid: Comp(cid, c['name'], c['units'], c['carries'], c.get('levelling'),
-                                c.get('avg'), c.get('games'), c.get('augments') or {}, steady_builds(c.get('builds') or {}),
+                                c.get('avg'), c.get('games'), c.get('augments') or {},
+                                (c.get('builds') or {}) if c.get('situational') else steady_builds(c.get('builds') or {}),
                                 c.get('guide') or {}, c.get('win'), c.get('top4'), c.get('pick'),
                                 c.get('situational'))
                       for cid, c in (d.get('comps') or {}).items()}
