@@ -265,8 +265,6 @@ def _ask_translation(texts):
     import tempfile
     from pathlib import Path as _P
     exe = sorted(_P(os.environ.get('LOCALAPPDATA', '')).glob('OpenAI/Codex/bin/*/codex.exe'))
-    if not exe:
-        return {}
     prompt = ('Translate each item of this JSON list into Simplified Chinese for a Teamfight Tactics (云顶之弈) broadcast overlay, in the words players on the mainland China (CN) server use. '
               'Keep names already in Chinese, numbers, hexes like (3, 2) and stage numbers like 3-2 unchanged. Use the '
               'usual Chinese TFT terms: roll/reroll = D牌, roll down = 大D, level up = 升级, buy XP = 买经验, interest = 利息, '
@@ -274,7 +272,18 @@ def _ask_translation(texts):
               'augment = 海克斯强化, component = 散件, item = 装备, bench = 备战席, board = 棋盘, 2-star = 2星, '
               'reroll comp = 赌狗阵容, fast 8 = 速8, HP = 血量, gold = 金币. Answer with only a JSON list of the translations, same order and length.\n'
               + json.dumps(texts, ensure_ascii=False))
-    with tempfile.TemporaryDirectory(prefix='tft-zh-') as d:
+    claude = _P(os.environ.get('USERPROFILE', '')) / '.local/bin/claude.exe'
+    with tempfile.TemporaryDirectory(prefix='tft-zh-') as d:   # Claude first, Codex last (the owner's order, 12-14)
+        if claude.exists():
+            r = subprocess.run([str(claude), '-p', '--model', 'claude-haiku-5-5'], input=prompt, capture_output=True,
+                               text=True, encoding='utf-8', errors='replace', timeout=120, cwd=d,
+                               creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))
+            m = re.search(r'\[[\s\S]*\]', r.stdout or '')
+            if m:
+                got = json.loads(m.group(0))
+                return {k: v for k, v in zip(texts, got) if isinstance(v, str) and v.strip()}
+        if not exe:
+            return {}
         r = subprocess.run([str(exe[-1]), 'exec', '-m', 'gpt-6-luna', '-c', 'model_reasoning_effort=low', '-s',
                             'read-only', '--skip-git-repo-check', '-C', d, '-'], input=prompt, capture_output=True,
                            text=True, encoding='utf-8', errors='replace', timeout=120,
