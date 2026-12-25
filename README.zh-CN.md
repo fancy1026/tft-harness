@@ -13,7 +13,7 @@
 
 <p align="center">
   <a href="https://youtu.be/vYaE6fcZ_3w"><img src="media/video-zh.jpg" alt="观看 AI 智能体打赢一整局云顶之弈" width="720"></a><br>
-  <b>观看实战：</b>Claude Opus 5.5 打完一整局，拿下第 1 名（<a href="https://youtu.be/9nVxyYfocRA">英文版</a>）
+  <b>观看实战：</b>Claude Opus 5.5 打完一整局，拿下第 1 名（<a href="https://www.bilibili.com/video/BV16KS3zrE48">B站</a> · <a href="https://youtu.be/vYaE6fcZ_3w">YouTube</a> · <a href="https://youtu.be/9nVxyYfocRA">英文版</a>）
 </p>
 
 <p align="center">
