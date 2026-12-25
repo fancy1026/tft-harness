@@ -12,6 +12,11 @@
 - **中文界面。** 客户端是中文时，画面上的面板和 AI 的思路都用国服的叫法显示（心之钢、护卫、D牌……）。
 
 <p align="center">
+  <a href="https://youtu.be/9nVxyYfocRA"><img src="media/video-en.jpg" alt="观看 AI 智能体打赢一整局云顶之弈" width="720"></a><br>
+  <b>观看实战：</b>Claude Opus 5.5 打完一整局，拿下第 1 名（英文版）
+</p>
+
+<p align="center">
   <img src="media/overlay.jpg" alt="S19 一局 6-2 的画面（Illbeats 德莱文，最终第 1 名）及框架的四个面板" width="100%">
 </p>
 

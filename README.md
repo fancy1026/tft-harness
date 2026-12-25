@@ -14,6 +14,11 @@ An agent harness for language models to play full games of Teamfight Tactics.
   saved.
 
 <p align="center">
+  <a href="https://youtu.be/9nVxyYfocRA"><img src="media/video-en.jpg" alt="Watch the AI agent win a full TFT game" width="720"></a><br>
+  <b>Watch it play:</b> a full game, 1st place, with Claude Opus 5.5
+</p>
+
+<p align="center">
   <img src="media/overlay.jpg" alt="A Set 19 game at 6-2 (Illbeats Draven, finished 1st) with the harness's four panels: the model's decision for the round, its target comp, each step as it is carried out, and its strategy for the game" width="100%">
 </p>
 
