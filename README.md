@@ -7,6 +7,14 @@ An agent harness for language models to play full games of Teamfight Tactics.
 **Updated for Set 19** (patch 19.1). Plays with the game client in English or Simplified Chinese. What changed:
 [CHANGELOG.md](CHANGELOG.md).
 
+**Two ways to play**
+
+1. **Flex — let the AI decide.** The AI evaluates which MetaTFT comps best fit its units, items and augments. Watch it
+   update its probabilities on screen as the game unfolds. Once it commits to a comp, it can still pivot if
+   circumstances change.
+2. **Learn a comp of your choice.** Pick any comp from [MetaTFT](https://www.metatft.com/comps). The AI plays it throughout
+   the game, explaining its decisions on screen so you can follow what it does and why.
+
 - **Bring your own model.** Claude, ChatGPT, or any model with an API key: plug it in and see how well it plays.
 - **Patch-agnostic.** No strategy is hard-coded. The latest game data and meta stats load before every game, so a new
   patch needs no code change.
@@ -44,8 +52,7 @@ bench, roll-down), and during the fight the model writes the next round's plan.
 - **Execution.** One action at a time: check that it still fits the game, act, confirm the effect on screen (a sell:
   the gold went up, the slot is empty). A step that does not take is retried, or reported back to the model.
 - **Strategy and memory.** Before the game the model reads its comp and writes a strategy for the game, revised at
-  every fight. Each stage starts a new conversation with a digest of the earlier ones; a game takes about 110 model
-  calls, and one Claude Opus 5.5 game used 7.3M tokens and cost $5.90 at API prices.
+  every fight. Each stage starts a new conversation with a digest of the earlier ones.
 - **Knowledge.** Game rules and data, patch notes and MetaTFT stats, refreshed before every game and looked up on
   demand.
 
@@ -55,6 +62,16 @@ bench, roll-down), and during the fight the model writes the next round's plan.
 
 **Figure 2.** The overlay: **(1)** the model's reasoning and decisions, **(2)** its strategy for the game, **(3)** the
 comp it is building, **(4)** every step and whether it worked. Also at `localhost:8765`.
+
+**How flex mode chooses a comp.** The LLM's own odds in one Set 18 game. It started out leaning towards Azir and
+committed to Teemo at 3-1. The rest of each row is its share for other comps.
+
+| Round | Invoker Teemo | Riftbeast Pebbles | Flora Fatalis Azir |
+|---|---|---|---|
+| 1-4 | not listed | 28% | **30%** |
+| 2-2 | **30%** | 20% | 25% |
+| 2-6 | **38%** | 24% | 13% |
+| 3-1 | **55%, commits** | 35% | 5% |
 
 ## Benchmark
 
@@ -91,10 +108,11 @@ cd C:\tft-harness
 .venv\Scripts\python tools\play.py
 ```
 
-`play.py` asks for the model and the comp (a name from [metatft.com/comps](https://www.metatft.com/comps), or
-`random`). To name them directly:
+`play.py` asks for the model and the mode: type `flex`, or the name of a comp from
+[metatft.com/comps](https://www.metatft.com/comps) (`random` picks one for you). To name them directly:
 
 ```powershell
+.venv\Scripts\python tools\play.py flex --model claude:claude-opus-5-5                # flex: the LLM chooses the comp
 .venv\Scripts\python tools\play.py "Illbeats Draven" --model claude:claude-opus-5-5   # Claude subscription
 .venv\Scripts\python tools\play.py "Illbeats Draven" --model codex:gpt-6.1-sol        # ChatGPT subscription
 .venv\Scripts\python tools\play.py "Illbeats Draven" --model agy:gemini-4-neon        # Antigravity (Gemini)
