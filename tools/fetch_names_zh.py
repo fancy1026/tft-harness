@@ -14,6 +14,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 OUT = ROOT / 'data' / 'sources' / 'names-zh.json'
+EXTRA = ROOT / 'data' / 'sources' / 'names-zh-extra.json'      # spellings our games showed that no source lists
 URL = 'https://data.metatft.com/lookups/{tft_set}_latest_{locale}.json'
 CDRAGON = 'https://raw.communitydragon.org/latest/cdragon/tft/zh_my.json'
 KINDS = ('units', 'traits', 'items', 'augments', 'armory_items')
@@ -70,10 +71,25 @@ def build(tft_set):
     return names, shown
 
 
+def merged(old, names, shown):
+    """The names file we have plus the new download: a spelling the sources no longer list stays readable (Community
+    Dragon dropped 180 of them within Set 19). Where both have a spelling ours stays, unless its English name is no
+    longer in the game (renamed by a patch)."""
+    live = set(names.values())
+    kept = {zh: en for zh, en in (old.get('names') or {}).items() if zh not in names or en in live}
+    return kept | {zh: en for zh, en in names.items() if zh not in kept}, (old.get('shown') or {}) | shown
+
+
 def main():
     from tft_player.gamedata import load
     tft_set = f'TFTSet{load().set}'
     names, shown = build(tft_set)
+    old = json.loads(OUT.read_text(encoding='utf-8')) if OUT.exists() else {}
+    if old.get('set') == tft_set:
+        names, shown = merged(old, names, shown)
+    extra = json.loads(EXTRA.read_text(encoding='utf-8')) if EXTRA.exists() else {}
+    if extra.get('set') == tft_set:
+        names |= extra['names']
     OUT.write_text(json.dumps(dict(set=tft_set, names=names, shown=shown), ensure_ascii=False, indent=1) + '\n',
                    encoding='utf-8')
     print(f'Chinese names: {len(names)} for {tft_set} -> {OUT.relative_to(ROOT)}')

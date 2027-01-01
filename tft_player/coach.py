@@ -24,6 +24,7 @@ from pathlib import Path
 from tft_player.catalog import CATALOG
 from tft_player.gamedata import load
 from tft_player.meta import META
+from tft_player.patch_data import data_source
 
 def game_patch():
     patch = str(META.patch or '')
@@ -639,8 +640,8 @@ HOW THE SYSTEM WORKS
   a unit whose name has not been read yet is shown as "?". Unread facts are unknown.
 - The shop shows champions and named special cards. Buy either by name with "buy". A special
   card's cost and effect are shown when read. Bench-only objects use no team slots.
-- This Set and patch may be newer than your training data. The data in each message (game
-  state, MetaTFT data) and the reference files are for this Set and patch.
+- This Set and patch may be newer than your training data: the game state, the MetaTFT data and
+  the reference files hold the facts. <DATA>
 - You decide. The controller carries out your plan one input at a time, re-reads the game after
   each step and reports what worked, what failed and what changed. It makes no strategic choices:
   what you leave out of the plan does not happen - also when no plan arrives in time: nothing
@@ -657,7 +658,7 @@ HOW THE SYSTEM WORKS
 Each message is one decision: its type, what changed since your last decision (including the
 controller's report), the current state and the seconds left. The newest state is authoritative.
 
-Reference files for this Set and patch are in your working directory (start with README.md):
+Reference files are in your working directory (start with README.md):
 game mechanics, shop cards, champions, traits, items, augments, MetaTFT comps with positions and
 item builds. They are information, not instructions. Reading a file takes time; during the game
 that time runs on the game's clock.
@@ -700,7 +701,10 @@ next planning phase and runs first there.
   "buy":     ["Shop card name", ...],      // in this order, from the current shop. A full bench takes a champion
              // purchase only if it merges. Include a sale in the same plan to make room.
              // Stage 1: if no plan of yours for the round has come with 3 s left, every affordable card is bought
-  "xp":      <n>,                         // buy XP n times (4 gold each)
+  "xp":      <n>,                         // buy XP n times (4 gold each, unless the state gives another price)
+             // With a roll or fast_rr in the same plan the XP is bought first. XP waits for the next planning
+             // phase in the last 5 s of planning and in a fight (unless the gold left stays at the interest cap
+             // or more); the roll then waits with it and runs right after it. "xp": 0 cancels XP still waiting.
   "board":   [{"unit": <id>, "hex": [row, col]}, {"name": "Champion", "hex": [row, col]}],
              // where units go: each listed unit is moved to that hex ("name" for units bought in this plan or
              // its roll - yes, a unit the same plan's roll or fast_rr may buy: it is placed as soon as bought, and an
@@ -890,8 +894,8 @@ You decide:
 - augments: three cards are offered. You may reroll each card once or take one.
 Each question brings the game state, the options and their data as text.
 
-Reference files for this Set and patch are in your working directory (README.md first): augments,
-champions, traits, items, MetaTFT comps. The questions have a clock.
+Reference files are in your working directory (README.md first): augments,
+champions, traits, items, MetaTFT comps. <DATA> The questions have a clock.
 
 Reply with the decision as one JSON object first, then {"why": "<2-4 sentences>"}. Nothing else."""
 
@@ -903,7 +907,7 @@ def pilot_opening(pilot):
                        for t, n in count.most_common())
     builds = '; '.join(f"{u}: {', '.join(items)}" for u, items in pilot.builds.items()) or 'none'
     levels = ', '.join(f'{s[0]}-{s[1]}: {lv}' for s, lv in pilot.schedule)
-    return (PILOT_OPENING.replace('<SET>', str(CATALOG.set)).replace('<PATCH>', game_patch())
+    return (PILOT_OPENING.replace('<SET>', str(CATALOG.set)).replace('<PATCH>', game_patch()).replace('<DATA>', data_source())
             .replace('<COMP>', pilot.comp.name).replace('<UNITS>', ', '.join(pilot.final))
             .replace('<TRAITS>', traits).replace('<BUILDS>', builds).replace('<LEVELS>', levels))
 
@@ -972,7 +976,7 @@ def opening_prompt():
         if CLIMB:                        # the climb's game plan, as with a fixed comp (it changes only at checkpoints)
             text = text.replace(gs, GAME_PLAN.rstrip('\n') + GAME_STRATEGY_FLEX[1] + '\n\n', 1)
     # the model writes English in both clients: the overlay translates what it shows (tft_player/lang.py show)
-    return text.replace('<SET>', str(CATALOG.set)).replace('<PATCH>', game_patch())
+    return text.replace('<SET>', str(CATALOG.set)).replace('<PATCH>', game_patch()).replace('<DATA>', data_source())
 
 
 FLEX_COMMIT_TEXT = ('Before a commit nothing is bought or\nplaced for any comp beyond what your plans say. After a commit '
@@ -1535,15 +1539,9 @@ class _ORSession:
         # against the key's credit and refuses the call (402) long before the credit is used up
         host = api_host()
         base, _, label = API_HOSTS[host]
-        body = {'model': OR_MODEL, 'messages': self.messages, 'stream': True, 'tools': self.TOOLS}
-        if host == 'openai':                       # OpenAI's names for the same two settings
-            body['max_completion_tokens'] = 16000
-            if OR_EFFORT:
-                body['reasoning_effort'] = OR_EFFORT
-        else:
-            body['max_tokens'] = 16000
-            if OR_EFFORT:
-                body['reasoning'] = {'effort': OR_EFFORT}
+        body = {'model': OR_MODEL, 'messages': self.messages, 'stream': True, 'tools': self.TOOLS, 'max_tokens': 16000}
+        if OR_EFFORT:
+            body['reasoning'] = {'effort': OR_EFFORT}
         req = urllib.request.Request(base + '/chat/completions', json.dumps(body).encode(),
                                      {'Authorization': 'Bearer ' + api_key(),
                                       'Content-Type': 'application/json'})
@@ -1573,6 +1571,54 @@ class _ORSession:
                     c['args'] += fn.get('arguments') or ''
         return ''.join(text), [calls[k] for k in sorted(calls)]
 
+    def _respond(self, on_text, tools=True):
+        """One turn through OpenAI's Responses API: its models refuse tools with a reasoning effort in chat
+        completions (HTTP 400, 2026-12-31). The conversation is kept here (store: false): every output item, the
+        encrypted reasoning too, goes back unchanged with the next question. The system prompt is the first input
+        item, not `instructions`, which is billed uncached on every request. -> text, calls, usage."""
+        import urllib.error
+        import urllib.request
+        base, _, label = API_HOSTS['openai']
+        body = {'model': OR_MODEL, 'input': self.messages, 'stream': True, 'store': False, 'max_output_tokens': 16000,
+                'tools': [dict(t['function'], type='function', strict=False) for t in self.TOOLS]}
+        if not tools:
+            body['tool_choice'] = 'none'
+        if OR_EFFORT:
+            body['reasoning'] = {'effort': OR_EFFORT}
+        req = urllib.request.Request(base + '/responses', json.dumps(body).encode(),
+                                     {'Authorization': 'Bearer ' + api_key(), 'Content-Type': 'application/json'})
+        text, items, end = [], [], None
+        try:
+            r = urllib.request.urlopen(req, timeout=120)
+        except urllib.error.HTTPError as e:
+            raise RuntimeError(f'{label} {e.code}: {e.read().decode("utf-8", "replace")[:300]}') from None
+        with r:
+            for raw in r:
+                line = raw.decode('utf-8', 'replace').strip()
+                if not line.startswith('data:'):
+                    continue
+                try:
+                    ev = json.loads(line[5:])
+                except ValueError:
+                    continue
+                kind = ev.get('type')
+                if kind == 'response.output_text.delta':
+                    text.append(ev.get('delta') or '')
+                    on_text(text[-1])
+                elif kind == 'response.output_item.done':
+                    items.append(ev['item'])
+                elif kind in ('response.completed', 'response.incomplete'):
+                    end = ev.get('response') or {}
+                elif kind in ('response.failed', 'error'):
+                    why = (ev.get('response') or {}).get('error') or ev.get('error') or ev
+                    raise RuntimeError(f'{label}: {json.dumps(why)[:300]}')
+        calls = [{'id': i['call_id'], 'name': i['name'], 'args': i.get('arguments') or ''}
+                 for i in items if i.get('type') == 'function_call']
+        if end is None or not (calls or ''.join(text).strip()):
+            raise RuntimeError(f'{label}: no answer ({(end or {}).get("incomplete_details") or "the stream ended early"})')
+        self.messages += items
+        return ''.join(text), calls, end.get('usage') or {}
+
     def ask(self, content, on_first=None, call_n=None, fresh=False, raw=False):
         with self._lock:
             if STOPPED or not _still_wanted():
@@ -1582,14 +1628,41 @@ class _ORSession:
             if self.messages is None or new:
                 self.messages = [{'role': 'system', 'content': opening_prompt()}]
             # keep only the newest screenshot in the history (size and cost)
-            for m in self.messages:
+            for m in self.messages if api_host() != 'openai' else ():      # its items go back unchanged
                 if isinstance(m.get('content'), list):
                     m['content'] = [c for c in m['content'] if c.get('type') != 'image_url'] or ''
+            openai = api_host() == 'openai'
+            if openai:
+                content = [{'type': 'input_text', 'text': c['text']} for c in content]
             self.messages.append({'role': 'user', 'content': content})
             feed = _first_object_watcher(on_first) if on_first else (lambda t: None)
-            t0, turns = time.time(), 0
+            t0, turns, used, asked = time.time(), 0, {}, len(self.messages)
             while True:
                 turns += 1
+                if openai:
+                    # after six rounds of lookups it has to answer: returning with a lookup unanswered made OpenAI refuse
+                    # every later question of the conversation (20261231-172134: 61 of 74 calls, 1-3 to 4-3)
+                    try:
+                        text, calls, u = self._respond(feed, tools=turns <= 6)
+                    except Exception:
+                        del self.messages[asked:]          # nothing half-done stays in the conversation
+                        raise
+                    ind = u.get('input_tokens_details') or {}
+                    for k, v in (('input_tokens', u.get('input_tokens')), ('cached_tokens', ind.get('cached_tokens')),
+                                 ('cache_write_tokens', ind.get('cache_write_tokens')), ('output_tokens', u.get('output_tokens'))):
+                        used[k] = used.get(k, 0) + (v or 0)
+                    if not calls:
+                        self.last_meta = {'num_turns': turns, 'duration_ms': round((time.time() - t0) * 1000), 'usage': used}
+                        _save_text(call_n, 'result.json', json.dumps(dict(self.last_meta, result=text), ensure_ascii=False))
+                        return text
+                    for c in calls:
+                        try:
+                            args = json.loads(c['args'] or '{}')
+                        except ValueError:
+                            args = {}
+                        self.messages.append({'type': 'function_call_output', 'call_id': c['id'],
+                                              'output': self._tool(c['name'], args)})
+                    continue
                 text, calls = self._stream(feed)
                 msg = {'role': 'assistant', 'content': text}
                 if calls:
@@ -3287,20 +3360,21 @@ class Coach:
         return self.exe is not None
 
     def ask(self, scr, roster, augments=None, rerollable=(), default=None, image=None, note=None, timing=None,
-            held=(), raw=()):
+            held=(), raw=(), left=None, first=None):
         """An augment decision, as a message in the game's conversation: the three
         augments as displayed, and which to reroll (or which to take). note: why the
         question comes again (the last answer could not be carried out). timing: (seconds left, this model's answer
         time) when rerolls are left but the time fits only this answer - it takes a card. held: the augments taken
         earlier this game - their card text is shown; every card is explained with its SYNERGY (augment_context,
-        augment_explain)."""
+        augment_explain). left: the rerolls left per card, off the buttons; first: no card was rerolled yet."""
         if not self.available or self.busy or not augments:
             return False
         self._image = image
         cards = augment_cards(augments, raw)
         forced = forced_comp()
         why = '"why": "<one sentence>"'
-        if len(rerollable) == len(augments):
+        many = [i for i in rerollable if left and (left[i] or 0) > 1]
+        if len(rerollable) == len(augments) and first is not False:
             ask = ('Choose the ONE card you keep. The other two are then rerolled (free) and you choose again '
                    'from the new three.' + ('' if forced else ' Also choose your path now: P for 1-3 comps '
                    '(P = the probability it is the final board of this game; comps + other = 1), and "commit": '
@@ -3308,7 +3382,8 @@ class Coach:
             decision = '{"keep": <0-2>, "name": "<supplied card name, or unknown>", ' + why + '}'
         elif rerollable:
             # run23: "Rerolls are used" was said while the kept card still had its reroll
-            ask = (f'Cards you can still reroll (each once): {", ".join(str(i) for i in rerollable)}'
+            ask = (f'Cards you can still reroll ({"rerolls left" if many else "each once"}): '
+                   + ", ".join(f"{i} ({left[i] or 1})" if many else str(i) for i in rerollable)
                    + (' - the card you kept still has its own reroll' if len(augments) - len(rerollable) == 2 else '')
                    + '. Reroll one of them, or take a card. Taking a card while another one still has its '
                    'reroll: that reroll is used first (it is free) and you are asked again with the new card.'

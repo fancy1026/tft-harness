@@ -1,92 +1,90 @@
-"""Local carousel appearance reads. The gallery is separate from bench/board crops.
+"""Which champion each carousel unit is: the unit's colours in three height bands (Lab histograms) under a linear
+classifier. The first view of the ring names the units at once; up to VIEWS views of the same unit are then averaged.
 
-No champion is actionable without a complete, carousel-held-out evaluation of the
-same gallery. Uncalibrated candidates remain diagnostic data, never player facts.
-"""
+Weights: data/carousel-champions.npz, built by TFT-claude/experiments/carousel-champions/build2.py from 2,162 units named
+by eye. On games left out of the training (1,319 units of 140 carousels): 96% named right from one view, 99% from three;
+a unit it is not sure of stays unread. A champion it never learned can still get a wrong name."""
 from __future__ import annotations
 
-import hashlib
-import json
+from functools import lru_cache
 from pathlib import Path
 
 import cv2
 import numpy as np
 
-GALLERY = Path(__file__).with_name('carousel_gallery.npz')
-EVALUATION = Path(__file__).with_name('carousel_gallery_evaluation.json')
-_bank = None
-FEATURE_SPEC = 'dinov2-small-cls/rgb-imagenet-112x126/carousel-112x98-marker+52:145-x56/v1'
+DATA = Path(__file__).resolve().parents[1] / 'data' / 'carousel-champions.npz'
+SIZE = (140, 165)                    # a unit's picture (1080p): 70 px to each side of its item marker, 10 above to 155 below
+BINS, BANDS = (8, 14, 14), 3
+VIEWS = 5                            # views of one unit averaged, at most
+_yy, _xx = np.mgrid[0:SIZE[1], 0:SIZE[0]]
+_X = _xx - SIZE[0] / 2
 
 
 def unit_crop(frame, marker):
-    """RGB model below its item marker, excluding the eye and item icon; 1080p coords."""
+    """The unit under an item marker, RGB at 1080p size, or None when it is cut off by the edge."""
     h, w = frame.shape[:2]
     s = h / 1080
     x, y = w / 2 + (marker[0] - 960) * s, marker[1] * s
-    c = frame[max(0, round((y + 52 * s))):min(h, round(y + 145 * s)),
-              max(0, round(x - 56 * s)):min(w, round(x + 56 * s))]
-    return cv2.resize(c, (112, 98), interpolation=cv2.INTER_AREA) if c.size else None
+    y0, y1, x0, x1 = round(y - 10 * s), round(y + 155 * s), round(x - 70 * s), round(x + 70 * s)
+    if y0 < 0 or x0 < 0 or y1 > h or x1 > w:
+        return None
+    c = frame[y0:y1, x0:x1]
+    return c if c.shape[:2] == SIZE[::-1] else cv2.resize(c, SIZE, interpolation=cv2.INTER_AREA if s > 1 else cv2.INTER_LINEAR)
 
 
-def gallery():
-    global _bank
-    if _bank is None:
-        _bank = ([], np.zeros((0, 384), np.float32), {})
-        if GALLERY.exists():
-            z = np.load(GALLERY, allow_pickle=False)
-            names, vectors = list(z['names'].astype(str)), z['vectors']
-            policy = {}
-            if EVALUATION.exists():
-                e = json.loads(EVALUATION.read_text(encoding='utf-8'))
-                # A threshold found after removing wrong answers is not a measured
-                # 100% result. Require the declared held-out counts and no leakage.
-                disjoint = not set(e.get('gallery_carousels', [])) & set(e.get('heldout_carousels', []))
-                same = e.get('gallery_sha256') == hashlib.sha256(GALLERY.read_bytes()).hexdigest()
-                sources = set(z['carousels'].astype(str)) if 'carousels' in z else set()
-                provenance = sources == set(e.get('gallery_carousels', []))
-                if (e.get('labels_complete') and disjoint and same and e.get('heldout_carousels')
-                        and provenance and e.get('evaluation_scope') == 'first_offer'
-                        and e.get('feature_spec') == FEATURE_SPEC):
-                    policy = {n: v for n, v in e.get('champions', {}).items()
-                              if v.get('accepted', 0) > 0 and v.get('correct') == v.get('accepted')}
-            _bank = names, vectors, policy
-    return _bank
+def colours(crop):
+    """The unit's colours, top to feet, as one unit vector. The pale ground counts little."""
+    L = cv2.cvtColor(crop.astype(np.float32) / 255, cv2.COLOR_RGB2Lab)
+    W = np.exp(-(_X / 26.) ** 2 - ((_yy - 95) / 34.) ** 2) * (_yy > 53)
+    ground = (L[..., 0] > 52) & (L[..., 1] > -8) & (L[..., 1] < 28) & (L[..., 2] > 8) & (L[..., 2] < 62)
+    W = W * np.where(ground, .04, 1)
+    q = [np.clip(v * n, 0, n - .01).astype(int) for v, n in
+         zip((L[..., 0] / 100, (L[..., 1] + 70) / 140, (L[..., 2] + 70) / 140), BINS)]
+    at, out = np.ravel_multi_index(q, BINS).ravel(), []
+    for p in range(BANDS):
+        band = W * np.exp(-((_yy - (75 + 40 * p / (BANDS - 1))) / 18.) ** 2)
+        H = np.bincount(at, band.ravel(), minlength=int(np.prod(BINS))).reshape(BINS)
+        for ax in range(3):
+            H = .5 * H + .25 * np.roll(H, 1, ax) + .25 * np.roll(H, -1, ax)
+        out.append(np.sqrt(H.ravel() / (H.sum() + 1e-6)))
+    v = np.concatenate(out)
+    return (v / (np.linalg.norm(v) + 1e-9)).astype(np.float32)
 
 
-def classify(vectors, names, bank, policy):
-    out = []
-    for vec in vectors:
-        best = {}
-        for n, score in zip(names, bank @ vec):
-            best[n] = max(best.get(n, -1.0), float(score))
-        top = sorted(best.items(), key=lambda p: -p[1])
-        if not top:
-            out.append({'champion': None, 'candidate': None, 'score': 0., 'lead': 0.})
-            continue
-        name, score = top[0]
-        lead = score - (top[1][1] if len(top) > 1 else 0.)
-        gate = policy.get(name)
-        trusted = bool(gate and score >= gate['cutoff'] and lead >= gate['lead'])
-        out.append({'champion': name if trusted else None, 'candidate': name,
-                    'score': score, 'lead': lead})
-    return out
+@lru_cache(maxsize=1)
+def model():
+    """(names, weights, mean, the lead a name needs), or None without the file."""
+    if not DATA.exists():
+        return None
+    from tft_player.catalog import CATALOG
+    z = np.load(DATA, allow_pickle=False)
+    names = [str(n) for n in z['names']]
+    keep = [i for i, n in enumerate(names) if CATALOG.unit(n)]   # (another set's names are left out)
+    return ([names[i] for i in keep], z['weights'][:, keep].astype(np.float32), z['mean'][keep], float(z['lead']))
+
+
+def classify(scores, m):
+    """The name a unit's scores give (one view's, or the mean of several views')."""
+    first, second = np.argsort(-scores)[:2]
+    lead = float(scores[first] - scores[second])
+    return {'champion': m[0][first] if lead >= m[3] else None, 'candidate': m[0][first],
+            'score': round(float(scores[first]), 3), 'lead': round(lead, 3)}
+
+
+def unit_scores(frame, markers):
+    """Each marker's unit scored against every known champion; None for a unit cut off by the edge."""
+    m = model()
+    crops = [unit_crop(frame, marker) if m else None for marker in markers]
+    return [None if c is None else colours(c) @ m[1] + m[2] for c in crops]
 
 
 class Offer(list):
-    def __init__(self, markers, reads):
+    def __init__(self, markers, reads, scores=()):
         super().__init__(markers)
-        self.champions = reads
+        self.champions, self.scores = reads, list(scores)
 
 
 def read_offer(frame, markers):
-    names, bank, policy = gallery()
-    if not names:
-        return Offer(markers, [{'champion': None, 'candidate': None, 'score': 0., 'lead': 0.}
-                               for _ in markers])
-    from tft_player.champs import embed
-    crops = [unit_crop(frame, m) for m in markers]
-    valid = [i for i, c in enumerate(crops) if c is not None]
-    reads = [dict(champion=None, candidate=None, score=0., lead=0.) for _ in markers]
-    for i, result in zip(valid, classify(embed([crops[i] for i in valid]), names, bank, policy)):
-        reads[i] = result
-    return Offer(markers, reads)
+    scores = unit_scores(frame, markers)
+    return Offer(markers, [{'champion': None, 'candidate': None, 'score': 0., 'lead': 0.} if s is None
+                           else classify(s, model()) for s in scores], scores)

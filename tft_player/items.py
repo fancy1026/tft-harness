@@ -20,7 +20,8 @@ import cv2
 import numpy as np
 
 from tft_player.catalog import CATALOG
-from tft_player.gamedata import item_name, load
+from tft_player.emblems import BY_PAIR as EMBLEM_PAIRS
+from tft_player.gamedata import item_category, item_name, load
 
 DATA = Path(__file__).resolve().parent.parent / 'data'
 SLOT_X = 32
@@ -82,19 +83,38 @@ def _load_items():
 
 
 RECIPES, ICONS, COMPONENTS = _load_items()
-# The separate Radiant bank records shared art for tooltip disambiguation.
+# The separate Radiant bank records which ordinary item each Radiant shares its art with (radiant_form).
 RADIANT_ASSETS = Path(__file__).resolve().parent / 'assets' / 'radiant-items'
 RADIANT_CATALOGUE = json.loads((RADIANT_ASSETS / 'catalogue.json').read_text(encoding='utf-8'))['items']
 RADIANT_ICONS = {}
-RADIANT_SHARED = set()
 for _item in RADIANT_CATALOGUE:
     _img = cv2.imread(str(RADIANT_ASSETS / _item['file']))
     if _img is None:
         raise ValueError(f"Missing Radiant item icon: {_item['file']}")
     RADIANT_ICONS[_item['name']] = cv2.cvtColor(_img, cv2.COLOR_BGR2RGB)
-    if _item['shared_with']:
-        RADIANT_SHARED.add(_item['name'])
+# ordinary <-> Radiant name, by their shared picture (Crownguard's is "Prismatic Crownguard")
+_RADIANT_OF = {n: it['name'] for it in RADIANT_CATALOGUE for n in map(item_name, it['shared_with']) if n in ICONS}
+_PLAIN_OF = {v: k for k, v in _RADIANT_OF.items()}
 BY_PAIR = {v: k for k, v in RECIPES.items()}
+# what two components on one unit become in the game: BY_PAIR and the emblems. BY_PAIR stays the list the pairing
+# rules choose from; every check of what a give does reads MAKES.
+MAKES = {**BY_PAIR, **EMBLEM_PAIRS}
+
+
+def ordinary(name):
+    """A Radiant item's ordinary form; any other name as it is."""
+    return _PLAIN_OF.get(name, name)
+
+
+def keep_form(read, held):
+    """Names read off a unit's panel, in the form the records hold: an item does not change form on a unit."""
+    spare, out = list(held or []), []
+    for n in read:
+        k = next((x for x in spare if x == n), None) or next((x for x in spare if radiant_twin(x, n)), None)
+        if k is not None:
+            spare.remove(k)
+        out.append(k or n)
+    return out
 
 
 def radiant_twin(a, b):
@@ -102,7 +122,7 @@ def radiant_twin(a, b):
     can name either (game 59 5-2, log 1884-1889: the bench state said "Giant Slayer", the give for it found the tooltip
     "Radiant Giant Slayer" and failed; 5-3, log 2013: the Radiant one landed and Elder Dragon's row read "Giant Slayer",
     reported missing)."""
-    plain = lambda n: re.sub(r'^Radiant\s+', '', re.sub(r'\s*\(.*$', '', n or ''))
+    plain = lambda n: re.sub(r'^Radiant\s+', '', ordinary(re.sub(r'\s*\(.*$', '', n or '')))
     return bool(a) and bool(b) and a != b and plain(a).lower() == plain(b).lower() and plain(a) != ''
 
 
@@ -111,7 +131,7 @@ def held_after_give(items, item, done=None):
     added, or - when it completed `done` with a component it held - that component replaced by `done`. At most 3."""
     held = [i for i in items or [] if i and i != 'unknown']
     if done:
-        used = next((c for c in held if c in COMPONENTS and BY_PAIR.get(tuple(sorted((c, item)))) == done), None)
+        used = next((c for c in held if c in COMPONENTS and MAKES.get(tuple(sorted((c, item)))) == done), None)
         if used:
             held.remove(used)
     return (held + [done or item])[:3]
@@ -122,14 +142,14 @@ def fitting(held, incoming):
     it holds (no new slot), anything else needs one of the 3 slots; Thief's Gloves fills all 3. Unread icons take a
     slot too."""
     held = [i for i in held or [] if i]
-    if "Thief's Gloves" in held:
+    if any(fills_row(i) for i in held):
         return []
     out = []
     for item in incoming or []:
         part = next((c for c in held if item in COMPONENTS and c in COMPONENTS
-                     and BY_PAIR.get(tuple(sorted((c, item))))), None)
+                     and MAKES.get(tuple(sorted((c, item))))), None)
         if part is not None:
-            held[held.index(part)] = BY_PAIR[tuple(sorted((part, item)))]
+            held[held.index(part)] = MAKES[tuple(sorted((part, item)))]
         elif len(held) < 3:
             held.append(item)
         else:
@@ -181,7 +201,14 @@ def is_consumable(name):
 
 
 def is_duplicator(name):
-    return bool(name) and 'Duplicator' in name
+    """It puts a 1-star copy of its target on the bench (the item's own text; a Duplicator by name too)."""
+    return bool(name) and ('Duplicator' in name
+                           or bool(re.search(r'\bcreate an? 1-star copy\b', item_desc(name), re.I)))
+
+
+def takes_all_items(name):
+    """A consumable that takes every item off its target (its text): the unit's item record ends with the drop."""
+    return is_consumable(name) and bool(re.search(r'\b(?:remove|unequip) all\b[^.]*\bitems\b', item_desc(name), re.I))
 
 
 def uses_left(name):
@@ -432,49 +459,62 @@ def identify_icon(crop):
     return name, score
 
 
-_radiant_bank = None
+_framed_cache: dict = {}
 
 
-def _radiant_match(crops):
-    """Match the gold border/corner as well as the art: the centre-only fingerprint cannot distinguish Radiants.
+def _framed(name, bench):
+    """(ordinary, Radiant) samples of an item's official art as the game frames it, the frames drawn in code: a Radiant
+    has a gold border and a gold leaf over its lower right corner, everywhere; an ordinary item a tan border on the
+    item bench and none over a unit or on the carousel."""
+    if (name, bench) not in _framed_cache:
+        art, n, out = ICONS.get(name), 66, []
+        art = RADIANT_ICONS[name] if art is None else art
+        for border in ((190, 165, 112) if bench else None, (232, 192, 85)):
+            if border is None:
+                out.append(_whole(art))
+                continue
+            a = np.full((n, n, 3), border, np.uint8)
+            a[4:-4, 4:-4] = (14, 4, 0)
+            a[5:-5, 5:-5] = cv2.resize(art, (n - 10, n - 10), interpolation=cv2.INTER_AREA)
+            if border[1] > 180:
+                poly = lambda *pts: [np.array([(x * n, y * n) for x, y in pts]).round().astype(np.int32)]
+                cv2.fillPoly(a, poly((.47, .92), (.62, .79), (.74, .75), (.81, .58), (.93, .50), (1, .60), (1, 1),
+                                     (.55, 1)), (225, 195, 95))
+                cv2.fillPoly(a, poly((.48, .92), (.70, .87), (.68, .93)), (90, 78, 25))
+                cv2.fillPoly(a, poly((.88, .56), (.93, .58), (.92, .74), (.87, .70)), (90, 78, 25))
+            out.append(_whole(a))
+        _framed_cache[name, bench] = np.stack(out)
+    return _framed_cache[name, bench]
 
-    In-game slots crop the outer 5-15% of the official square. Compare these alignments against BOTH forms;
-    a Radiant must beat the ordinary item too. Shared art stays unnamed until its tooltip is read.
-    """
-    global _radiant_bank
 
-    def vec(img):
-        v = cv2.resize(img, (20, 20), interpolation=cv2.INTER_AREA).astype(np.float32).ravel()
-        v -= v.mean()
-        return v / (np.linalg.norm(v) + 1e-6)
+def _whole(img):
+    v = cv2.resize(img, (22, 22), interpolation=cv2.INTER_AREA).astype(np.float32).ravel()
+    v -= v.mean()
+    return v / (np.linalg.norm(v) + 1e-6)
 
-    if _radiant_bank is None:
-        all_icons = {**ICONS, **RADIANT_ICONS}
-        names, vectors, indices = list(all_icons), [], []
-        for j, img in enumerate(all_icons.values()):
-            h, w = img.shape[:2]
-            for frac, shifts in ((1.0, (0.0,)), (0.95, (0.0, 0.05)), (0.9, (0.0, 0.05, 0.1)),
-                                 (0.85, (0.0, 0.05, 0.1, 0.15)), (0.8, (0.0, 0.05, 0.1, 0.15, 0.2))):
-                for x in shifts:
-                    for y in shifts:
-                        vectors.append(vec(img[round(y*h):round((y+frac)*h), round(x*w):round((x+frac)*w)]))
-                        indices.append(j)
-        _radiant_bank = names, np.array(indices), np.stack(vectors)
-    names, indices, bank = _radiant_bank
-    scores = np.stack([vec(c) for c in crops]) @ bank.T
-    per = np.stack([scores[:, indices == j].max(axis=1) for j in range(len(names))], axis=1)
-    order = np.argsort(per, axis=1)
-    for k in np.argsort(per.max(axis=1))[::-1]:
-        j, second = order[k, -1], order[k, -2]
-        name, score = names[j], float(per[k, j])
-        if name in RADIANT_SHARED or (names[second] in RADIANT_SHARED and score - per[k, second] < 0.08):
-            if score >= 0.86:
-                return 'unknown', score, int(k)
-        if name in RADIANT_ICONS and score >= 0.86 and score - per[k, second] >= 0.08:
-            return name, score, int(k)
-        if ('Radiant ' + name) in RADIANT_ICONS and score >= 0.90 and score - per[k, second] >= 0.08:
-            return name, score, int(k)
-    return None
+
+def has_radiant(name):
+    """An item that exists in both forms."""
+    return name in _RADIANT_OF or name in _PLAIN_OF
+
+
+def radiant_form(frame, centre, halves, name, bench=False, reach=1):
+    """`name` in the form its frame shows: the identity match uses the icon's middle, where a Radiant and the ordinary
+    item are one picture. centre: of the icon in frame pixels, tried +-reach px; halves: half the side of the square an
+    ordinary and a Radiant icon fill (over a unit the Radiant one is drawn a little smaller)."""
+    if not has_radiant(name):
+        return name
+    plain, score = _PLAIN_OF.get(name, name), []
+    for sample, half in zip(_framed(plain, bench), halves):
+        n, V = round(2 * half), []
+        x0, y0 = round(centre[0] - half), round(centre[1] - half)
+        for y in range(y0 - reach, y0 + reach + 1):
+            for x in range(x0 - reach, x0 + reach + 1):
+                c = frame[max(0, y):y + n, max(0, x):x + n]
+                if c.shape[:2] == (n, n):
+                    V.append(_whole(c))
+        score.append(float((np.stack(V) @ sample).max()) if V else 0.0)
+    return _RADIANT_OF[plain] if score[1] > score[0] else plain
 
 
 def _top_two(S, names):
@@ -638,6 +678,26 @@ class ItemTracker:
                     if tool_consumed is None else tool_consumed)
         if tool_slot is not None and consumed:
             self.taken(tool_slot)
+        # other items can have landed since the last read - a sold unit's, an orb's. They stand in the free slots too:
+        # filling "the first free slots" then filed the returned item under another item's slot (Set 19 benchmark, opus-5
+        # 4-7: Viego sold with Edge of Night and Warmog's, Chain Vest taken off Swain - tracked on slot 2, which held
+        # Edge of Night; the give found the Vest on slot 4, slot 2 kept a second Vest that never existed, and the next
+        # plan ordered it twice)
+        shown = [i for i in range(self.n) if self.slots[i] is None and i < len(read) and read[i] is not None]
+        foreign = set()
+        if len(shown) > len(names):
+            left, ours = list(names), set()
+            for i in shown:
+                hit = next((m for m in left if m != 'unknown' and not _unrelated(read[i], m)), None)
+                if hit is not None:
+                    ours.add(i)
+                    left.remove(hit)
+            rest = [i for i in shown if i not in ours]
+            rest.sort(key=lambda i: (read[i] != 'unknown', -i))      # an unread picture first, else the last arrivals
+            foreign = set(shown) - ours - set(rest[:len(left)])
+            for i in foreign:
+                self.slots[i], self.text[i], self.fresh[i] = read[i], False, False
+            self._name_arrivals(sorted(foreign))
         left, new = list(names), []
         for i in range(self.n):
             if not left:
@@ -645,7 +705,10 @@ class ItemTracker:
             if self.slots[i] is not None:
                 continue
             seen = read[i] if i < len(read) else None
-            name = seen if seen in left or (left[0] == 'unknown' and seen) else left[0]
+            # (an unread picture takes a name that no later picture shows)
+            later = [read[j] for j in range(i + 1, min(self.n, len(read))) if self.slots[j] is None]
+            first = next((m for m in left if m not in later), left[0]) if seen == 'unknown' else left[0]
+            name = seen if seen in left or (left[0] == 'unknown' and seen) else first
             left.remove(name if name in left else left[0])
             # a name from the unit's own record, not contradicted by the picture, follows from our own action: its give
             # needs no tooltip first (the owner, game 88 4-6, x32.6: "after removal, it clicks each item to confirm,
@@ -759,6 +822,8 @@ def read_item_bench(frame: np.ndarray, detail=False):
         crops = [bench_slot_crop(frame, i, dx, dy) for dy in (-2, 0, 2) for dx in (-2, 0, 2)]
         crops = [c for c in crops if c.shape[:2] == (size, size)]
         name, score, j = identify_best(crops)
+        x, y, _ = slot_point(i)
+        name = radiant_form(frame, (x * s, y * s), SLOT_HALVES * s, name, True, 2)
         out.append((name, score, crops[j].copy()) if detail else name)
     return out
 
@@ -832,13 +897,25 @@ def read_unit_items(frame: np.ndarray, bar, expect=None):
             own = identify_among(crops, [expect])[1]
             if own >= EXPECT_MATCH and (name == 'unknown' or score < own):
                 name, score = expect, own
-        if weak and not (name == expect and score >= EXPECT_MATCH) and (name == 'unknown' or score < WEAK_NAMED):
+        middle = (px + n / 2, py + n / 2)
+        if name == 'unknown' and not weak:
+            # a Radiant's art is drawn smaller, inside its gold border: named at that size, and only if it has the border
+            h = round(UNIT_HALVES[1] * n * 56 / 66)
+            x0, y0 = round(middle[0]) - h, round(middle[1]) - h
+            small = [frame[y0 + dy:y0 + dy + 2 * h, x0 + dx:x0 + dx + 2 * h] for dy in (-1, 0, 1) for dx in (-1, 0, 1)]
+            other, match, _ = identify_best(small)
+            if has_radiant(other) and radiant_form(frame, middle, UNIT_HALVES * n, other) in _PLAIN_OF:
+                name, score = other, match
+        name = radiant_form(frame, middle, UNIT_HALVES * n, name)
+        if weak and not (expect and ordinary(name) == ordinary(expect) and score >= EXPECT_MATCH) and (name == 'unknown' or score < WEAK_NAMED):
             break
         out.append((name, score, crops[j].copy()))
     return out
 
 
 PANEL_ITEMS = [(1728, 573), (1800, 573), (1872, 573)]     # item slots of a unit's info panel (right-anchored)
+# half the side an ordinary and a Radiant icon fill there, on the item bench (1080p) and over a unit (of its dark frame)
+PANEL_HALVES, SLOT_HALVES, UNIT_HALVES = np.array([32.2, 32.2]), np.array([22.2, 22.2]), np.array([.455, .43])
 
 
 def panel_item_crops(frame, k=0):
@@ -888,25 +965,19 @@ def read_panel_items(frame: np.ndarray):
     """Items shown in an open unit info panel: up to 3 names ('unknown' = something unrecognised)."""
     h, w = frame.shape[:2]
     s = h / 1080
-    half = round(29 * s)
-    names, bank = _icon_bank(38)
     out = []
-    for px, py in PANEL_ITEMS:
-        cx, cy = round(w - (1920 - px) * s), round(py * s)
-        c0 = frame[cy - half:cy + half, cx - half:cx + half]
-        if c0.shape[:2] != (2 * half, 2 * half) or (c0.mean() < 32 and c0.std() < 12):
-            continue                      # an empty slot
-        best, second, bj = -1.0, -1.0, 0
-        for dy in (-2, 0, 2):
-            for dx in (-2, 0, 2):
-                c = frame[cy + dy - half:cy + dy + half, cx + dx - half:cx + dx + half]
-                if c.shape[:2] != (2 * half, 2 * half):
-                    continue
-                sims = bank @ _vec(cv2.resize(c, (38, 38), interpolation=cv2.INTER_AREA))
-                order = np.argsort(-sims)
-                if sims[order[0]] > best:
-                    best, second, bj = float(sims[order[0]]), float(sims[order[1]]), int(order[0])
-        out.append(names[bj] if best >= 0.75 and best - second >= 0.2 else 'unknown')
+    for k, (px, py) in enumerate(PANEL_ITEMS):
+        crops = panel_item_crops(frame, k)
+        if crops:
+            name = identify_best(crops)[0]
+            if name == 'unknown':                # the panel's icons are large: the official art alone names them
+                names, bank = _icon_bank(38)
+                S = np.stack([_vec(cv2.resize(c, (38, 38), interpolation=cv2.INTER_AREA)) for c in crops]) @ bank.T
+                best, second = _top_two(S, names)
+                j = int(best.argmax())
+                if best[j] >= 0.75 and best[j] - second[j] >= 0.2 and not tooltip_only(names[int(S[j].argmax())]):
+                    name = names[int(S[j].argmax())]
+            out.append(radiant_form(frame, (w - (1920 - px) * s, py * s), PANEL_HALVES * s, name, reach=2))
     return out
 
 
@@ -1043,10 +1114,69 @@ def already_marked(name, notice):
 
 
 @cache
+def fills_row(name):
+    """It takes all three item slots of its holder ("[Consumes 3 item slots.]"): nothing else goes on that unit."""
+    return bool(re.search(r'\bconsumes 3 item slots\b', item_desc(name), re.I))
+
+
+@cache
+def _item_data():
+    return {item_name(it['name']): it for it in load().items}
+
+
+def item_kind(name):
+    """component, completed, emblem, radiant, artifact, support, consumable or special (the game data's tags)."""
+    item = _item_data().get(_base(name))
+    return item_category(item) if item else None
+
+
+def _trait_named(text):
+    key = lambda s: ''.join(ch for ch in s.casefold() if ch.isalnum())
+    return next((t for t in CATALOG.traits if key(t) == key(text or '')), None)
+
+
+@cache
+def target_limits(name):
+    """Who can take an item, from the item's own data and text; only what is found there:
+    {'not': traits it cannot join (the data's incompatibleTraits: an emblem and its own trait), 'trait': the trait its
+    target needs, 'cost': (highest cost, exact), 'unique': one per champion}."""
+    item = _item_data().get(_base(name))
+    if item is None:
+        return {}
+    out, desc = {}, item['desc']
+    api = {t['apiName'].casefold(): t['name'] for t in load().traits}
+    banned = [api[a.casefold()] for a in item.get('incompatibleTraits') or () if a.casefold() in api]
+    if banned:
+        out['not'] = tuple(banned)
+    use = re.search(r'\buse on (?:an?|another)\s+([^.!?]*?)\s*\b(?:champion|unit|member)\b( or less)?', desc, re.I)
+    if use:
+        words = use[1]
+        cost = re.match(r'(\d)-cost\b( or less)?\s*', words)
+        if cost:
+            out['cost'] = (int(cost[1]), not (cost[2] or use[2]))
+            words = words[cost.end():]
+        if trait := _trait_named(words):
+            out['trait'] = trait
+    only = re.search(r'\bOnly (.+?) champions can hold this item\b', desc, re.I)
+    if only and (trait := _trait_named(only[1])):
+        out['trait'] = trait
+    if re.search(r'\bUnique - only 1 per champion\b', desc, re.I):
+        out['unique'] = True
+    return out
+
+
+def special_target(name):
+    """An item that only some units can take (one named champion, one trait), or a quest's own item: it may have no
+    target now, so no plan is sent back for leaving it on the item bench."""
+    tags = (_item_data().get(_base(name)) or {}).get('tags') or ()
+    return bool(exclusive_holder(name) or 'trait' in target_limits(name) or any('QuestItem' in t for t in tags))
+
+
+@cache
 def exclusive_holder(name):
     # An item issued for one named champion can wait for that champion.
     desc = item_desc(name)
-    match = re.search(r'Only (.+?) can hold this item', desc, re.I)
+    match = re.search(r'\bOnly (.+?) can hold this item\b', desc, re.I)
     unit = CATALOG.unit(match[1]) if match else None
     return unit.name if unit else None
 

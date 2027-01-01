@@ -8,7 +8,9 @@ happens here.
 """
 from __future__ import annotations
 
+import os
 import ctypes
+import functools
 import ctypes.wintypes
 import sys
 import threading
@@ -46,10 +48,120 @@ class Paused(RuntimeError):
     """An input tried while F7 has the bot paused: nothing is sent."""
 
 
+class ExecutorOff(Paused):
+    """Coach Mode refused an input; handled like F7: nothing is sent, tracking goes on."""
+
+
 # F7 pauses and continues: while set, no input is sent (Input.check) and no model question goes out
 # (coach.ask_model); the player keeps reading the game and tracking its board, and on continue asks the model
 # again with the state as it is then (Player.paused_tick)
 PAUSED = threading.Event()
+
+
+# who plays (the owner, 2026-12-31): F7 switches at any time between the AI playing (Autoplay, executor on) and the person
+# playing (Coach Mode, executor off). The model advises and the overlay stays up in both. tools/play.py sets the start.
+EXECUTOR_OFF = threading.Event()
+if os.environ.get('TFT_EXECUTOR') == 'off':
+    EXECUTOR_OFF.set()
+
+
+def coach_mode():
+    """Coach Mode (executor off): the model advises, the person plays. Nothing here may send a click or a key, or take
+    the foreground: Input.check, _move_screen, mouse_taken and bring_to_front refuse."""
+    return EXECUTOR_OFF.is_set()
+
+
+# F7 against an input that is under way. INPUT_GATE is held for one Windows call at a time, never during a wait. _TURN goes
+# up with every F7: an input begun before it does not go on, also when F7 came twice and the AI plays again.
+INPUT_GATE = threading.Lock()
+_TURN = 0
+_ACTION = threading.local()      # .turn: the _TURN in which this thread's input began
+_HELD = {}                       # what the bot holds down: id -> the function that lets it go
+
+
+_ACCEPTED = None                 # the last switch the player's loop has dealt with (None: no player loop, e.g. in the lobby)
+
+
+def turn():
+    """How many times F7 was pressed."""
+    return _TURN
+
+
+def accept_turn(n):
+    """The player's loop has dropped what was planned before switch n. Until it has, no input goes out: a second F7 within one
+    tick left the old plan running on a game the person had changed (a caller that swallowed the refusal sent its next step)."""
+    global _ACCEPTED
+    _ACCEPTED = n
+
+
+def _not_accepted():
+    return _ACCEPTED is not None and _ACCEPTED != _TURN
+
+
+def one_input(fn):
+    """The outermost Input method fixes the turn; the moves inside it belong to the same input."""
+    @functools.wraps(fn)
+    def run(*a, **k):
+        if hasattr(_ACTION, 'turn'):
+            return fn(*a, **k)
+        _ACTION.turn = _TURN
+        try:
+            return fn(*a, **k)
+        finally:
+            del _ACTION.turn
+    return run
+
+
+def _refuse_after_f7():
+    if coach_mode() or _not_accepted() or getattr(_ACTION, 'turn', _TURN) != _TURN:
+        raise ExecutorOff('F7 since this input began: the rest of it is not sent')
+    if PAUSED.is_set():
+        raise Paused('person active: input suspended')
+
+
+def send_input(fn, *a, **k):
+    """One Windows call for the bot: F7 comes before it (refused) or after it, not in between."""
+    with INPUT_GATE:
+        _refuse_after_f7()
+        return fn(*a, **k)
+
+
+def press_input(down, up):
+    """Presses, and remembers `up` (a new function each time) as ours to let go."""
+    with INPUT_GATE:
+        _refuse_after_f7()
+        down()
+        _HELD[id(up)] = up
+
+
+def release_input(up):
+    """Lets go what press_input pressed, once: not when F7 has done it already (the person may hold the button now)."""
+    with INPUT_GATE:
+        if _HELD.pop(id(up), None) is not None:
+            up()
+
+
+def _switch_player():
+    """F7: the other one plays. Only what the bot holds is let go. -> True: the person plays now."""
+    global _TURN
+    got = INPUT_GATE.acquire(timeout=0.25)       # the thread that calls this also watches F8: it must not get stuck here
+    try:
+        _TURN += 1
+        if EXECUTOR_OFF.is_set():
+            EXECUTOR_OFF.clear()
+        else:
+            EXECUTOR_OFF.set()
+        if got:                                  # (else a call is stuck in Windows: the input itself lets go after it)
+            for up in list(_HELD.values()):
+                try:
+                    up()
+                except Exception:
+                    pass
+            _HELD.clear()
+        return EXECUTOR_OFF.is_set()
+    finally:
+        if got:
+            INPUT_GATE.release()
 
 
 STOP_HOOKS = []          # called once after F8 has killed the children, before the hard exit
@@ -67,17 +179,10 @@ def _kill_switch():
     while True:
         down = bool(user32.GetAsyncKeyState(VK_F7) & 0x8000)
         if down and not f7_down:
-            if PAUSED.is_set():
-                PAUSED.clear()
-                msg = '\nF7: continuing\n'
+            if _switch_player():
+                msg = '\nF7: you play (executor off) - the AI keeps advising\n'
             else:
-                PAUSED.set()
-                try:
-                    for b in ('left', 'right'):
-                        pydirectinput.mouseUp(button=b)
-                except Exception:
-                    pass
-                msg = '\nF7: paused - F7 to continue, F8 to stop\n'
+                msg = '\nF7: the AI plays (executor on)\n'
             try:
                 sys.stdout.write(msg)
                 sys.stdout.flush()
@@ -86,7 +191,7 @@ def _kill_switch():
         f7_down = down
         if user32.GetAsyncKeyState(VK_F8) & 0x8001:
             try:
-                for b in ('left', 'right'):
+                for b in (() if coach_mode() else ('left', 'right')):
                     pydirectinput.mouseUp(button=b)
             except Exception:
                 pass
@@ -117,11 +222,14 @@ import threading as _threading  # noqa: E402
 _threading.Thread(target=_kill_switch, daemon=True, name='f8-kill-switch').start()
 
 
+@one_input
 def clear_above(hwnd) -> int:
     """Minimize the ordinary windows stacked above the client that cover part of it (2026-12-13: the MetaTFT companion
     app sat over the client's results screen while the client was the foreground window, and the climb waited 30
     minutes). Always-on-top windows (our overlay, input popups) and our own processes are left. -> how many."""
     import os
+    if coach_mode() or PAUSED.is_set():
+        return 0
     import win32con
     try:
         cl, ct, cr, cb = win32gui.GetWindowRect(hwnd)
@@ -145,16 +253,38 @@ def clear_above(hwnd) -> int:
         win32gui.EnumWindows(walk, None)
     except Exception:
         pass                                    # EnumWindows raises when the callback stops it
+    minimized = 0
     for h in above:
         try:
-            win32gui.ShowWindow(h, win32con.SW_MINIMIZE)
+            send_input(win32gui.ShowWindow, h, win32con.SW_MINIMIZE)
+            minimized += 1
+        except Paused:
+            break
         except Exception:
             pass
-    return len(above)
+    return minimized
 
 
+def _tap_window_key(vk):
+    up = lambda: user32.keybd_event(vk, 0, 2, 0)
+    press_input(lambda: user32.keybd_event(vk, 0, 0, 0), up)
+    release_input(up)
+
+
+@one_input
 def bring_to_front(hwnd) -> bool:
+    """Do not take focus away from a person, including after focus recovery has started."""
+    try:
+        _refuse_after_f7()
+        return _focus_game(hwnd)
+    except Paused:
+        return False
+
+
+def _focus_game(hwnd) -> bool:
     """Put the TFT window in front (test runs only: the machine is dedicated to TFT)."""
+    if coach_mode():
+        return False                     # the person's own windows stay as they are
     import win32con
     if win32gui.GetForegroundWindow() == hwnd:
         return True
@@ -162,33 +292,33 @@ def bring_to_front(hwnd) -> bool:
     fg = win32gui.GetForegroundWindow()
     fg_thread = win32process.GetWindowThreadProcessId(fg)[0] if fg else 0
     me = kernel32.GetCurrentThreadId()
+    attached = False
     try:
         if fg_thread and fg_thread != me:
-            user32.AttachThreadInput(fg_thread, me, True)
+            attached = send_input(user32.AttachThreadInput, fg_thread, me, True)
         if win32gui.IsIconic(hwnd):
-            win32gui.ShowWindow(hwnd, win32con.SW_RESTORE)
-        win32gui.BringWindowToTop(hwnd)
+            send_input(win32gui.ShowWindow, hwnd, win32con.SW_RESTORE)
+        send_input(win32gui.BringWindowToTop, hwnd)
         try:
-            win32gui.SetForegroundWindow(hwnd)
+            send_input(win32gui.SetForegroundWindow, hwnd)
         except Exception:
             # Windows may refuse; a bare Alt tap makes this process eligible
-            user32.keybd_event(0x12, 0, 0, 0)
-            user32.keybd_event(0x12, 0, 2, 0)
-            win32gui.SetForegroundWindow(hwnd)
+            _tap_window_key(0x12)
+            send_input(win32gui.SetForegroundWindow, hwnd)
     except Exception:
         pass
     finally:
-        if fg_thread and fg_thread != me:
+        if attached:
             user32.AttachThreadInput(fg_thread, me, False)
     time.sleep(0.15)
+    _refuse_after_f7()
     if win32gui.GetForegroundWindow() != hwnd and fg and _shell_flyout(fg):
         # Quick settings / Start / Search keep the foreground against SetForegroundWindow: the
         # whole of game 20261010-093812 was played by nobody behind Quick settings. Escape closes them.
-        user32.keybd_event(0x1B, 0, 0, 0)
-        user32.keybd_event(0x1B, 0, 2, 0)
+        _tap_window_key(0x1B)
         time.sleep(0.3)
         try:
-            win32gui.SetForegroundWindow(hwnd)
+            send_input(win32gui.SetForegroundWindow, hwnd)
         except Exception:
             pass
         time.sleep(0.15)
@@ -197,12 +327,13 @@ def bring_to_front(hwnd) -> bool:
         # another app's window keeps the foreground (2026-12-13: the MetaTFT companion app opened over the client at
         # the end of a game and the loop waited 30 min on "TFT client phase EndOfGame"): it is minimized, not closed
         try:
-            win32gui.ShowWindow(fg, win32con.SW_MINIMIZE)
+            send_input(win32gui.ShowWindow, fg, win32con.SW_MINIMIZE)
             time.sleep(0.3)
-            win32gui.SetForegroundWindow(hwnd)
+            send_input(win32gui.SetForegroundWindow, hwnd)
         except Exception:
             pass
         time.sleep(0.15)
+    _refuse_after_f7()
     return win32gui.GetForegroundWindow() == hwnd
 
 
@@ -344,6 +475,7 @@ class Capture:
         self._rect_at = time.time()
         import threading
         self._cond = threading.Condition()
+        self._small_lock = threading.Lock()
         self._latest = None             # (raw, perception frame, capture time, sequence number)
         self._seq = 0
         self._seen = threading.local()  # per reader: the last sequence number it was given
@@ -352,8 +484,7 @@ class Capture:
         threading.Thread(target=self._pump, name='capture-pump', daemon=True).start()
 
     def _pump(self):
-        """Every new frame once: downscaled once for perception (at most 1080 high), kept as the newest."""
-        import cv2
+        """Every new frame, kept as the newest; _small downscales it when a reader takes it."""
         while self._running:
             try:
                 frame = self.cam.get_latest_frame()
@@ -363,12 +494,23 @@ class Capture:
                 time.sleep(0.02)          # stopped (a window change restarts it) or not started yet
                 continue
             raw = np.asarray(frame)
-            h, w = raw.shape[:2]
-            small = cv2.resize(raw, (round(w * 1080 / h), 1080), interpolation=cv2.INTER_AREA) if h > 1100 else raw
             with self._cond:
                 self._seq += 1
-                self._latest = (raw, small, time.time(), self._seq)
+                self._latest = [raw, None, time.time(), self._seq]
                 self._cond.notify_all()
+
+    def _small(self, latest):
+        """The frame for perception (at most 1080 high), made once, by the first reader that takes it. Made for all 30
+        frames a second it kept some 3 cores busy (2026-12-31: the harness used 5.3 of a full PC's 16) for the ~10
+        that anything looked at."""
+        import cv2
+        with self._small_lock:
+            if latest[1] is None:
+                raw = latest[0]
+                h, w = raw.shape[:2]
+                latest[1] = (cv2.resize(raw, (round(w * 1080 / h), 1080), interpolation=cv2.INTER_AREA)
+                             if h > 1100 else raw)
+            return latest[1]
 
     def follow_window(self):
         """The window moved or changed size (it went fullscreen after we measured it): capture its new area,
@@ -408,7 +550,7 @@ class Capture:
             self.follow_window()
         return self._read()
 
-    def _read(self):
+    def _read(self, small=True):
         """Newest frame for perception, at most 1080 high (the calibration
         height; a native 2560x1600 frame becomes 1728x1080). The untouched
         frame is kept in .raw for full-resolution snapshots. Input mapping uses
@@ -426,12 +568,15 @@ class Capture:
             self._seen.seq = latest[3]
             self._seen.raw = latest[0]
             self.raw = latest[0]
-            self._last = (latest[1], latest[2])
+            if small:
+                self._last = (self._small(latest), latest[2])
+            else:
+                return latest[0], latest[2]
         return self._last
 
     def read_raw(self):
         """The newest full-resolution frame this reader has not had yet (the carousel recorder), or None."""
-        got = self._read()
+        got = self._read(small=False)
         return getattr(self._seen, 'raw', None) if got is not None else None
 
     def close(self):
@@ -494,6 +639,10 @@ class Input:
         if self.stopped or user32.GetAsyncKeyState(VK_F8) & 0x8000:
             self.stopped = True
             raise Stopped('F8 stop')
+        if coach_mode():
+            raise ExecutorOff('Coach Mode: the person plays')
+        if _not_accepted():
+            raise ExecutorOff('F7: the loop has not dropped the old plan yet')
         if PAUSED.is_set():
             raise Paused('F7 pause')
         if not self.dry_run:
@@ -509,6 +658,7 @@ class Input:
             time.sleep(0.3)
 
 
+    @one_input
     def release_stuck_buttons(self):
         """No mouse button may be down before an input of ours (we never hold one between
         inputs). A held right button made the game ignore every click and drag for 470 s in
@@ -518,7 +668,7 @@ class Input:
         if not held:
             return
         for b in held:
-            pydirectinput.mouseUp(button=b)
+            send_input(pydirectinput.mouseUp, button=b)
         time.sleep(0.05)
         still = [b for b, vk in (('left', 1), ('right', 2)) if user32.GetAsyncKeyState(vk) & 0x8000]
         if still and time.time() - getattr(self, '_mwb_closed_at', 0) > 60:
@@ -530,7 +680,7 @@ class Input:
             print(f'INPUT: the {"/".join(still)} mouse button is held down outside the bot - Mouse Without Borders '
                   f'closed{" (still running: " + ", ".join(left) + ")" if left else ""}', flush=True)
             for b in still:
-                pydirectinput.mouseUp(button=b)
+                send_input(pydirectinput.mouseUp, button=b)
             time.sleep(0.05)
             still = [b for b, vk in (('left', 1), ('right', 2)) if user32.GetAsyncKeyState(vk) & 0x8000]
         if still:
@@ -542,6 +692,7 @@ class Input:
             from tft_player.player import NotForeground
             raise NotForeground()
 
+    @one_input
     def keep_latin_layout(self):
         """Hotkeys need a non-IME layout in the game window: a Chinese one gets switched to US."""
         if self.dry_run:
@@ -549,7 +700,7 @@ class Input:
         hkl = game_layout(self.client.hwnd)
         if hkl & 0xFFFF in (0x0804, 0x0404, 0x0411, 0x0412):     # zh-CN, zh-TW, ja, ko: IME layouts
             us = user32.LoadKeyboardLayoutW('00000409', 0)
-            win32gui.PostMessage(self.client.hwnd, WM_INPUTLANGCHANGEREQUEST, 0, us)
+            send_input(win32gui.PostMessage, self.client.hwnd, WM_INPUTLANGCHANGEREQUEST, 0, us)
             self.layout_fixes.append((time.time(), hex(hkl)))
             print(f'INPUT: the game window had keyboard layout {hex(hkl)} (IME): switched to US')
             time.sleep(0.2)
@@ -574,6 +725,7 @@ class Input:
             out['error'] = repr(e)
         return out
 
+    @one_input
     def clear_at(self, p):
         """The window under the click point must be the game's: another top window there takes
         the click. Name it, put the game on top, and check again."""
@@ -589,11 +741,14 @@ class Input:
             self.blocked.append((time.time(), (x, y), desc))
             print(f'INPUT: click point {x},{y} is covered by {desc} - bringing the game to the top')
             bring_to_front(self.client.hwnd)
-            win32gui.BringWindowToTop(self.client.hwnd)
+            send_input(win32gui.BringWindowToTop, self.client.hwnd)
             time.sleep(0.2)
 
+    @one_input
     def ensure_front(self):
         """Called every tick: a covered TFT window also means unreadable frames."""
+        if coach_mode():                                   # the person's windows are theirs: covered = wait
+            return self.dry_run or win32gui.GetForegroundWindow() == self.client.hwnd
         if self.auto_focus and not self.dry_run and win32gui.GetForegroundWindow() != self.client.hwnd:
             other = window_desc(win32gui.GetForegroundWindow())
             ok = bring_to_front(self.client.hwnd)
@@ -606,12 +761,16 @@ class Input:
         self.log.append((time.time(), kind, args))
 
     # -- primitives (1080p reference coordinates) ---------------------------
+    @one_input
     def move(self, p):
         if not self.dry_run:
             self.mouse_taken()
         self._move_screen(self.client.to_screen(p))
 
+    @one_input
     def mouse_taken(self):
+        if coach_mode():
+            raise ExecutorOff('Coach Mode: the person plays')     # (never closes Mouse Without Borders for it either)
         """The owner (2026-11-08): when Windows refuses our mouse input, Mouse Without Borders is closed automatically
         and the input tried again (at most once a minute; its main processes need the owner's yes on a Windows prompt,
         waited for 5 s here). Still refused: the input is not sent, its step stays to do."""
@@ -630,17 +789,20 @@ class Input:
         from tft_player.player import NotForeground
         raise NotForeground()
 
+    @one_input
     def _move_screen(self, p):
         """Move in screen pixels after the reference point's anchor has been resolved."""
+        if coach_mode():
+            raise ExecutorOff('Coach Mode: the person plays')
         x, y = round(p[0]), round(p[1])
         if not self.dry_run:
-            user32.SetCursorPos(x, y)
+            send_input(user32.SetCursorPos, x, y)
             # plus a real mouse-move event (a 1px SendInput nudge there and back): after a
             # bare SetCursorPos the game can keep its old hover target, and E then sold a
             # different unit than the one under the cursor (action test, 2026-09-27).
             # Absolute SendInput moves are ignored on this machine.
-            pydirectinput.moveRel(1, 0, relative=True)
-            pydirectinput.moveRel(-1, 0, relative=True)
+            send_input(pydirectinput.moveRel, 1, 0, relative=True)
+            send_input(pydirectinput.moveRel, -1, 0, relative=True)
             for attempt in range(4):
                 cx, cy = win32gui.GetCursorPos()
                 if abs(cx - x) <= 3 and abs(cy - y) <= 3:
@@ -648,11 +810,12 @@ class Input:
                 # something moved it away (Mouse Without Borders parks it at the screen edge)
                 print(f'INPUT: cursor is at {cx},{cy}, not at the target {x},{y} - placing it again')
                 time.sleep(0.05)
-                user32.SetCursorPos(x, y)
+                send_input(user32.SetCursorPos, x, y)
             else:
                 from tft_player.player import NotForeground
                 raise NotForeground()          # the click would land elsewhere: don't send it
 
+    @one_input
     def hover(self, p, steps=8, duration=0.15):
         """Glide the cursor to p: hover tooltips need motion over the target."""
         self.check()
@@ -666,6 +829,7 @@ class Input:
             self.move((x0 + (p[0] - x0) * i / steps, y0 + (p[1] - y0) * i / steps) + tuple(p[2:]))
             time.sleep(duration / steps)
 
+    @one_input
     def click(self, p, button='left'):
         self.check()
         self.clear_at(p)
@@ -674,12 +838,16 @@ class Input:
             return
         self.move(p)
         time.sleep(0.02)
-        pydirectinput.mouseDown(button=button)
-        time.sleep(0.03)
-        pydirectinput.mouseUp(button=button)
+        up = lambda: pydirectinput.mouseUp(button=button)
+        press_input(lambda: pydirectinput.mouseDown(button=button), up)
+        try:
+            time.sleep(0.03)
+        finally:
+            release_input(up)
 
     KEY_HOLD = 0.06
 
+    @one_input
     def key(self, k, at=None):
         """Press a game hotkey; `at` hovers a point first (E sell, W place)."""
         self.check()
@@ -690,13 +858,20 @@ class Input:
         if at is not None:
             self.move(at)
             time.sleep(0.03)
-        pydirectinput.keyDown(k)
+        up = lambda: pydirectinput.keyUp(k)
+        press_input(lambda: pydirectinput.keyDown(k), up)
         # held over two game frames: on this machine under load (~15-25 fps) a 30 ms tap went unanswered - E sells
         # failed on 12-30% of sells from 2026-10-13 on, 0-7% before, most with time left and the unit hovered
-        time.sleep(self.KEY_HOLD)
-        pydirectinput.keyUp(k)
+        try:
+            time.sleep(self.KEY_HOLD)
+        finally:
+            release_input(up)
 
-    def drag(self, a, b, duration=0.12):
+    @one_input
+    def drag(self, a, b, duration=0.12, hold=0.03):
+        """hold: seconds the mouse rests on a before the press, and on b before the release. ITEM_HOLD for a drag off the
+        item bench: the game follows with a lag there (benchmark 20270101-073942, video: 3-1 the Tear was never picked
+        up; 4-5 it was still next to the item bench when the mouse was on the unit, and went back)."""
         self.check()
         self.clear_at(a)
         self.clear_at(b)
@@ -705,8 +880,9 @@ class Input:
             return
         start, end = self.client.to_screen(a), self.client.to_screen(b)
         self.move(a)
-        time.sleep(0.03)
-        pydirectinput.mouseDown()
+        time.sleep(hold)
+        up = lambda: pydirectinput.mouseUp()
+        press_input(lambda: pydirectinput.mouseDown(), up)
         try:
             # Let the game sample the press before crossing another unit's body.
             # Game 63 4-1's first 1/6 step crossed bench slot 1 and picked up Krug.
@@ -722,10 +898,11 @@ class Input:
                 self._move_screen((start[0] + (end[0] - start[0]) * fraction,
                                    start[1] + (end[1] - start[1]) * fraction))
                 time.sleep(duration / steps)
-            time.sleep(0.03)
+            time.sleep(hold)
         finally:
-            pydirectinput.mouseUp()
+            release_input(up)
 
+    @one_input
     def drag_hover(self, a, b, hover=1.0):
         """Press on a, move onto b, stay there `hover` seconds, release: how the game links two things (the user,
         2026-10-10: the BFF to its Sprykin rider, Taric to his ally - a progress bar fills while hovering, ~1 s)."""
@@ -738,7 +915,8 @@ class Input:
         start, end = self.client.to_screen(a), self.client.to_screen(b)
         self.move(a)
         time.sleep(0.03)
-        pydirectinput.mouseDown()
+        up = lambda: pydirectinput.mouseUp()
+        press_input(lambda: pydirectinput.mouseDown(), up)
         try:
             time.sleep(0.06)
             for i in range(1, 7):
@@ -747,7 +925,7 @@ class Input:
                 time.sleep(0.02)
             time.sleep(hover)
         finally:
-            pydirectinput.mouseUp()
+            release_input(up)
 
 
 class ScreenRecorder:

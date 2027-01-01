@@ -59,7 +59,7 @@ Use these notes where the lookup predates a balance change.
 
 ## Launch systems
 
-- Set 18 Wisps give way to Prismatic Tour's 94 champions and 32 unlockables. Meet the unit's condition to place it in the rightmost slot of the next reroll. Unlocked players share tier-sized pools. The 7-costs count as Legendary and have 9 copies.
+- Prismatic Tour has 94 champions, 32 of them unlockables. Meet the unit's condition to place it in the rightmost slot of the next reroll. Unlocked players share tier-sized pools. The 7-costs count as Legendary and have 9 copies.
 - Repeatedly passing an unlocked champion while owning none can reduce its appearance rate to 20% of normal. Purchase restores normal frequency. With three copies of a 4- or 5-cost unlockable, frequency is reduced until at least four players have unlocked it.
 - Prismatic quests are augments required for the top breakpoints of Heartsteel, Ionic Spark, K/DA, Pentakill and True Damage.
 - XP from level 7 to 8: 56 => 60. Stage 1 minions can no longer give a one-component opener.

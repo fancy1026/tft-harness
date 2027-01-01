@@ -1,0 +1,15 @@
+{
+  "about": "Set 19 trait facts seen in the game that the MetaTFT lookup leaves out. The numbers come from the lookup's own tables, by breakpoint.",
+  "traits": {
+    "DA_OceanSong19": {
+      "levels": [
+        {"minUnits": 3, "desc": "(3) 1 instrument; empowered Beach Pop champions gain <TFTCurveTable row=\"AttackSpeed\" format=\"percent\" icon=\"icon.AS\"/> and <TFTCurveTable row=\"ManaRegen\"/> Mana"},
+        {"minUnits": 5, "desc": "(5) 2 instruments; <TFTCurveTable row=\"AttackSpeed\" format=\"percent\" icon=\"icon.AS\"/> and <TFTCurveTable row=\"ManaRegen\"/> Mana"},
+        {"minUnits": 7, "desc": "(7) 2 instruments; <TFTCurveTable row=\"AttackSpeed\" format=\"percent\" icon=\"icon.AS\"/> and <TFTCurveTable row=\"ManaRegen\"/> Mana; every <TFTCurveTable row=\"OceanBreezeAfterXSeconds\"/> seconds an ocean breeze heals Beach Pop champions for <TFTCurveTable row=\"OceanBreezeHealing\" format=\"percent\"/> Health and grants them <TFTCurveTable row=\"OceanBreezeMana\"/> Mana"}
+      ]
+    },
+    "DA_TrueDamage19": {
+      "level_labels": ["", "", "A-Side ", "A-Side ", "B-Side ", "B-Side "]
+    }
+  }
+}

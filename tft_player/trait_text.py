@@ -37,7 +37,9 @@ def trait_effects(name):
     rows = [text for _, text in _effects(name) if text]
     out = trait['desc']
     if rows:
-        out += ' | levels: ' + ' | '.join(rows)
+        out += (' | ' if out else '') + 'levels: ' + ' | '.join(rows)
+    if trait.get('note'):
+        out += ' | ' + trait['note']
     from tft_player.patch_data import with_note
     return with_note('traits', name, out)
 
@@ -47,7 +49,7 @@ def level_effect(name, count):
     levels = [(n, text) for n, text in _effects(name) if n <= count]
     if not levels:
         return None
-    return '; '.join(re.sub(r'^\(\d+\)\s*', '', text) for n, text in levels if n == levels[-1][0] and text) or None
+    return '; '.join(re.sub(r'^\(\d+(?: stars)?\)\s*', '', text) for n, text in levels if n == levels[-1][0] and text) or None
 
 
 def trait_line(name, count):
@@ -56,11 +58,21 @@ def trait_line(name, count):
         return None
     out = f'{name} {count}: {trait_effects(name)}'
     steps = sorted({n for n, _ in _effects(name)})
+    if not steps:
+        return out
     now = max((s for s in steps if s <= count), default=None)
     nxt = min((s for s in steps if s > count), default=None)
     out += f" | now: {now if now else 'inactive'}" + (f', next: {nxt}' if nxt else ', top level')
     return out
 
+
+
+@lru_cache(maxsize=None)
+def counts_stars(name):
+    """The trait's breakpoints are star levels, not champions: the data prints a star after the number ("(3*) POP/STARS",
+    K/DA). Each champion counts once, with its star level."""
+    rows = [e.get('desc') or '' for t in load().raw['traits'] if t['name'] == name for e in t.get('effects') or []]
+    return any(re.match(r'\(\d+\s*<img id="icon\.star"', r, re.I) for r in rows)
 
 
 # -- champion rules the trait texts state (team slots, bonus trait counts, evolutions) -------------------------
@@ -118,6 +130,19 @@ def trait_bonus(name):
     own = set(CATALOG.unit(name).traits) if CATALOG.unit(name) else set()
     return {t: n - 1 if t in own else n for t, n in ((champion_rules().get(name) or {}).get('bonus') or {}).items()
             if (n - 1 if t in own else n) > 0}
+
+
+@lru_cache(maxsize=None)
+def trait_chain(trait):
+    """The names a trait goes through in a game, in order, when its text says a champion becomes the next one: Seraphine's
+    Indie -> Rising Star -> Superstar (all three rows carry the same text). () for any other trait."""
+    from tft_player.catalog import CATALOG
+    text = next((t['desc'] for t in load().traits if t['name'] == trait), '') or ''
+    later = [n for n in re.findall(r'\bbecomes an? ([A-Z]\w*(?: [A-Z]\w*)*)', text) if n in CATALOG.traits]
+    if not later:
+        return ()
+    first = [t['name'] for t in load().traits if t['desc'] == text and t['name'] not in later and t['name'] in CATALOG.traits]
+    return tuple(first[:1] + later)
 
 
 def evolutions():

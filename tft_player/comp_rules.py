@@ -180,7 +180,9 @@ def trait_buys(name=None):
 
 # the set's frontline traits: an off-comp unit with one of them can fill a board slot for the comp's tanky traits (the
 # owner, game 78 x28.4: "field brawler / juggernaut etc. to enable tanky traits"); one with none is never a candidate
-TANK_TRAITS = ('Brawler', 'Juggernaut', 'Vanguard', 'Defender')
+# (this set's only: Set 18's Brawler, Vanguard and Defender are gone, Set 19 has Bodyguard and Frontman)
+TANK_TRAITS = tuple(t for t in ('Brawler', 'Juggernaut', 'Vanguard', 'Defender', 'Bodyguard', 'Frontman')
+                    if t in CATALOG.traits)
 
 
 def off_comp(name, comp_name=None):
@@ -232,7 +234,7 @@ def optional_room(roster, name, cap, unit=None):
             base.remove(u)
     room = max(0, cap - sum(u.slots for u in base) - missing)
     claimed = {u.name for u in roster.units if u.name in adds and not u.missing}
-    claimed |= {n for n in adds if roster.pending(n)}
+    claimed |= {n for n in adds if roster.pending(n) or roster.unlocated_copies(n)}
     if unit in adds:
         order = eighth_units(name, cap)
         claimed = {n for n in claimed if n == unit or order.index(n) < order.index(unit)}
@@ -297,9 +299,10 @@ def level_hold(level, xp, n, gold, owned, per=4, name=None):
                 below = b
             elif reach is None:
                 reach = b
-    if reach is None or gold - 4 * n >= bank:          # 4 gold a buy, whatever XP a buy gives
+    from tft_player.economy import NOW
+    if reach is None or gold - NOW.xp_cost * n >= bank:          # whatever XP a buy gives
         return n, 0
-    return below, 4 * (n - below)
+    return below, NOW.xp_cost * (n - below)
 
 
 def roll_fives(level, units, owned, name=None):

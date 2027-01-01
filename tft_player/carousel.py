@@ -12,13 +12,15 @@ tools/sim_carousel.py runs the same chaser in a model of the real carousel.
 from __future__ import annotations
 
 import math
+import re
 from pathlib import Path
 
 import cv2
 import numpy as np
 
 from tft_player import prints
-from tft_player.items import BY_PAIR, COMPONENTS, ICONS, VALUE, _game_bank, _icon_bank, _icon_fp, _vec, holder_kind
+from tft_player.items import BY_PAIR, COMPONENTS, ICONS, VALUE, _game_bank, _icon_bank, _icon_fp, _vec, holder_kind, \
+    radiant_form
 
 DATA = Path(__file__).resolve().parent.parent / 'data'
 LOOT_PRINTS = DATA / 'loot-fingerprints.npz'
@@ -124,6 +126,8 @@ def find_carousel_items(frame: np.ndarray):
                     if gs[j] > best:
                         best, bj = float(gs[j]), len(names) + j
         item = (names + gnames)[bj] if best > 0.75 else None
+        if item:
+            item = radiant_form(frame, (fx, fy), (15 * s, 14.2 * s), item, reach=2)
         out.append(((x0 + cx - w / 2) / s + 960, (y0 + cy) / s, item))
     return out
 
@@ -218,12 +222,22 @@ def carried(frame: np.ndarray, markers):
     return out
 
 
+def offer_units(markers):
+    """Each unit on offer as the model reads and ranks it, champion and item together: {'#2 Lux (B.F. Sword)':
+    (1, 'Lux', 'B.F. Sword')} - its place in `markers`, its champion and item (None: unread). {} while no champion
+    is read: the items are all there is to rank."""
+    reads = getattr(markers, 'champions', [])
+    if not any(r.get('champion') for r in reads):
+        return {}
+    return {f'#{i + 1} {r.get("champion") or "champion unread"} ({m[2] or "item unread"})': (i, r.get('champion'), m[2])
+            for i, (m, r) in enumerate(zip(markers, reads))}
+
+
 def offer_text(markers):
     """What the carousel offers, for the model: 'B.F. Sword x2, Chain Vest, ...' (unread icons last)."""
     reads = getattr(markers, 'champions', [])
     if any(r.get('champion') for r in reads):
-        return ', '.join(f'#{i} {r.get("champion") or "champion unread"} ({m[2] or "item unread"})'
-                         for i, (m, r) in enumerate(zip(markers, reads), 1))
+        return ', '.join(offer_units(markers))
     from collections import Counter
     c = Counter(it for _, _, it in markers if it)
     unread = sum(1 for _, _, it in markers if not it)
@@ -266,8 +280,9 @@ def resolve_item(text):
     return next((n for n in _game_icons()[0] if _key(n) == k), None)      # emblems, duplicators...
 
 
-def _ranked(obj):
-    """The ranked item names of an answer's JSON object, resolved, no duplicates -> [item] or None."""
+def _ranked(obj, units=None):
+    """The ranking of an answer's JSON object, resolved, no duplicates -> [item, champion or a unit of `units`
+    (offer_units)] or None."""
     if not isinstance(obj, dict):
         return None
     want = obj.get('carousel_priority') or obj.get('item_targets')
@@ -275,24 +290,48 @@ def _ranked(obj):
         return None
     from tft_player.catalog import CATALOG
     champions = {_key(u.name): u.name for u in CATALOG.units.values()}
-    resolve = lambda w: resolve_item(w) or champions.get(_key(w)) if isinstance(w, str) else None
+    units = units or {}
+    pair = lambda label: _key(re.sub(r'^#?\d+', '', label))
+
+    def resolve(w):
+        """'#2 Lux (B.F. Sword)', '#2' or 2 -> that unit; 'any B.F. Sword' or a bare name -> the name."""
+        if not isinstance(w, (str, int)) or isinstance(w, bool):
+            return None
+        w = str(w).strip()
+        n = re.match(r'#?(\d+)\b', w)
+        # the names say which unit when its number is missing or wrong; two units alike: the number does
+        named = [u for u in units if pair(u) == pair(w)]
+        if named and (len(named) == 1 or not n):
+            return named[0]
+        if n and units:
+            return next((u for u, (i, _, _) in units.items() if i == int(n.group(1)) - 1), None)
+        w = re.sub(r'^any\s+', '', w, flags=re.I)
+        return resolve_item(w) or champions.get(_key(w))
     return list(dict.fromkeys(r for r in map(resolve, want) if r)) or None
 
 
 def priority_prompt(markers, state, targets):
     """The question asked as soon as the open carousel's offer is read (v2). The chase runs on the
     prepared list (v1) meanwhile and switches to this answer if it comes before we commit to a unit."""
-    return (f"CAROUSEL OPEN - the units on the carousel hold: {offer_text(markers)}.\n"
-            + ("We receive the item and its champion; only the champion names listed were read above the "
-               "cutoff with 100% held-out accuracy. Unread champions cannot be ranked.\n"
-               if any(r.get('champion') for r in getattr(markers, 'champions', [])) else
+    units = offer_units(markers)
+    return ((f"CAROUSEL OPEN - the units on the carousel, each a champion with the item it holds: " if units else
+             "CAROUSEL OPEN - the units on the carousel hold: ") + f"{offer_text(markers)}.\n"
+            + ("We receive the champion and its item together. The champion names are read off the picture: about 24 of "
+               "25 are right.\n" if units else
                "We receive the item and its champion; champion names have not been read.\n")
             + f"Our state: {state}\n"
             f"Your prepared priority (running now): {', '.join(targets) or 'none'}.\n"
-            "Rank the items and any read champions on offer in one order, best first. The controller "
+            + ("Rank whole units, champion and item together, in one order, best first. Write a unit as it is written "
+               "above, with its number: the controller then goes for that unit only and keeps clear of the others. "
+               'Where only one half matters to you, write "any <item>" or "any <champion>": the controller takes '
+               "whichever unit with it we reach soonest. " if units else
+               "Rank the items on offer in one order, best first. ")
+            + "The controller "
             "goes for the first one still there and moves down the list when another player takes it; this "
             "list replaces the prepared one if it arrives before we commit to a unit. Answer IMMEDIATELY with "
-            'this JSON object first, one line, reasons after it: {"carousel_priority": ["<champion or item on offer>", ...]}')
+            "this JSON object first, one line, reasons after it: "
+            + ('{"carousel_priority": ["#<number> <champion> (<item>)" or "any <item or champion>", ...]}' if units else
+               '{"carousel_priority": ["<item on offer>", ...]}'))
 
 
 def prep_prompt(state):
@@ -301,9 +340,8 @@ def prep_prompt(state):
     on offer, in this order, and asks again only when none of it is there."""
     return ("CAROUSEL PREPARATION - the next round is the item carousel, and there is no planning phase "
             "before it. Rank the items you want and optionally any wanted champions in ONE order, best "
-            "first (champions may be none). Completed items and components can be mixed with champions, "
-            "for example Elder Dragon, Recurve Bow, Sentinel. A champion entry is skipped unless its local "
-            "recognition passes the cutoff with 100% held-out accuracy. When the "
+            "first (champions may be none). Completed items and components can be mixed with champions. A champion entry is "
+            "skipped when that champion is not on it or could not be read (about 1 unit in 12). When the "
             "carousel opens the controller keeps the items that are on it, in your order, and goes for the "
             "first one still there. Items: "
             + ', '.join(sorted(ICONS)) + ".\n"
@@ -332,7 +370,8 @@ def parse_priority(obj, markers):
     offer = {it for _, _, it in markers if it}
     offer.update(r['champion'] for r in getattr(markers, 'champions', []) if r.get('champion'))
     unread = any(not it for _, _, it in markers)
-    return [w for w in _ranked(obj) or [] if w in offer or (unread and resolve_item(w))] or None
+    units = offer_units(markers)
+    return [w for w in _ranked(obj, units) or [] if w in units or w in offer or (unread and resolve_item(w))] or None
 
 
 BASE = {  # what a component is worth before we know our comp
@@ -798,6 +837,8 @@ class CarouselChaser:
         self.unresolved = []         # (item, reason) abandoned without a witnessed pickup
         self.taken_why = []
         self.priority = []           # the model's ranking of what is on offer, best first (set_priority)
+        self.ranked_units = {}       # its entries that are one unit: '#2 Lux (B.F. Sword)' -> [track id, champion, item]
+        self.target_entry = None     # the entry the target was chosen by (None: not in the ranking)
         self.source = None
         self.got = None              # the item we picked up
         self.item_seen = {}          # positive item sightings, separate from an unread body at the predicted place
@@ -1084,13 +1125,27 @@ class CarouselChaser:
                                                  and not (self.item and it == self.item
                                                           and not self.champion_target()))]
 
-    def champion_target(self):
-        """The named champion outranks its item; another holder is not interchangeable."""
-        name = self.champion_of.get(self.target_id)
-        if name in self.priority and self.priority.index(name) < (
-                self.priority.index(self.item) if self.item in self.priority else len(self.priority)):
-            return name
+    def _entry(self, item, tid):
+        """The best entry of the ranking this unit answers to, or None. An entry that is one unit is that unit's track;
+        once the track is lost, a unit with its item and champion (a unit found again may not have its name yet)."""
+        champion = self.champion_of.get(tid)
+        for e in self.priority:
+            unit = self.ranked_units.get(e)
+            if unit is None:
+                if e == item or (champion and e == champion):
+                    return e
+            elif unit[0] is not None and unit[0] in self.track_of:
+                if unit[0] == tid:
+                    return e
+            elif item and item == unit[2] and (champion is None or unit[1] is None or champion == unit[1]):
+                return e
         return None
+
+    def champion_target(self):
+        """The target was chosen as one unit or for its champion, not for its item alone: another holder of the item is
+        not interchangeable."""
+        e = self._entry(self.item, self.target_id)
+        return e if e != self.item else None
 
     def _clear(self, P, Q, others, t0=None, onto=False):
         """Walking P -> Q, starting t0 s from now, touches none of the units at angles `others`? onto: Q is the target
@@ -1232,12 +1287,13 @@ class CarouselChaser:
         return None
 
     # -- choice -----------------------------------------------------------------------
-    def set_priority(self, ranked, source):
-        """The model's ranking of what is on offer, best first. A chase not yet committed (cutting in, touching)
-        re-chooses on the new list."""
+    def set_priority(self, ranked, source, units=None):
+        """The model's ranking of what is on offer, best first; units: its entries that are one unit, {entry: (track
+        id, champion, item)}. A chase not yet committed (cutting in, touching) re-chooses on the new list."""
         if self.got or (not self.gate_closed and self.contact is not None):
             return False
         self.priority, self.source = list(ranked), source
+        self.ranked_units, self.target_entry = {e: list(u) for e, u in (units or {}).items()}, None
         self.target_angle, self.item = None, None
         self.stepped, self.contact = False, None
         return True
@@ -1246,9 +1302,9 @@ class CarouselChaser:
         champion = self.champion_of.get(tid)
         if champion in self.champ_first and self.same_items():
             return 200.0 - self.champ_first.index(champion)
-        ranks = [self.priority.index(n) for n in (item, champion) if n and n in self.priority]
-        if ranks:
-            return 100.0 - min(ranks)
+        entry = self._entry(item, tid)
+        if entry is not None:
+            return 100.0 - self.priority.index(entry)
         return item_want(item, bench_items, roster, None if self.priority else plan)
 
     def _choose(self, P, bench_items, roster, plan):
@@ -1270,6 +1326,7 @@ class CarouselChaser:
         if best is None:
             return False
         _, self.target_angle, self.item, self.target_id = best
+        self.target_entry = self._entry(self.item, self.target_id)
         tr = self.track_of.get(self.target_id)
         self.target_r = tr[4] if tr is not None else 1.0
         self.stepped, self.lost_since, self.off_seen = False, None, 0
@@ -1326,6 +1383,9 @@ class CarouselChaser:
                     and abs(wrap(t[0] - pred)) < min(0.45, 0.2 + 0.06 * hid) and t[5] <= 3]
             if back:
                 t = min(back, key=lambda t: abs(wrap(t[0] - pred)))
+                for unit in self.ranked_units.values():
+                    if unit[0] == self.target_id:
+                        unit[0] = t[6]                         # the ranked unit goes on under its new track
                 self.target_id, self.target_angle, self.lost_since, self.off_seen = t[6], t[0], None, 0
                 return
         self.target_angle = pred
@@ -1696,9 +1756,6 @@ class CarouselChaser:
                 return (P[0] + (Dw[0] - P[0]) * step / dd, P[1] + (Dw[1] - P[1]) * step / dd)
         return P
 
-    SAME_SCORE, SAME_LEAD = 0.73, 0.05     # a champion read taken in a same-item carousel (game 79 5-4: Brambleback
-    #                                        .804 lead .077, Elder Dragon .737 lead .063 - both left unnamed by the gate)
-
     def same_items(self):
         """Every unit read carries the same item (or a Tactician's item): the items cannot choose, the champions do."""
         items = [it for _, it in self.units if it]
@@ -1708,19 +1765,24 @@ class CarouselChaser:
         self.markers_now = [(m, False) for m in markers]
         self._update_tracks(self.ring.fit(markers), now)
         self.champion_of = {tid: name for tid, name in self.champion_of.items() if tid in self.track_of}
-        same = self.same_items()
-        for marker, read in zip(markers, getattr(markers, 'champions', [])):
-            name = read.get('champion')
-            if not name and same and read.get('candidate') in self.champ_first and (read.get('score') or 0) >= \
-                    self.SAME_SCORE and (read.get('lead') or 0) >= self.SAME_LEAD:
-                name = read.get('candidate')   # (only the comp's champions, only when the items are all the same)
-            if not name:
-                continue
+        reads = getattr(markers, 'champions', [])
+        if reads:
+            self.name_tracks(self.tracks_at(markers, now), reads)
+
+    def tracks_at(self, markers, now):
+        """The track id of each marker of the tick at `now`, None where it is not one track's."""
+        out = []
+        for marker in markers:
             q = self.ring.world((marker[0], marker[1] + UNIT_DY))
             a = math.atan2(q[1], q[0])
             matches = [tr for tr in self.tracks if tr[2] == now and abs(wrap(tr[0] - a)) < 0.03]
-            if len(matches) == 1:
-                self.champion_of[matches[0][6]] = name
+            out.append(matches[0][6] if len(matches) == 1 else None)
+        return out
+
+    def name_tracks(self, ids, reads):
+        """The champions read for those tracks, while the tracks are still followed."""
+        self.champion_of.update({tid: r['champion'] for tid, r in zip(ids, reads)
+                                 if tid in self.track_of and r.get('champion')})
 
     def _clear_lane(self, P, Q):
         """The straight walk P -> Q stays outside the units' reach."""
@@ -1781,9 +1843,22 @@ class CarouselChaser:
         """What the overlay draws, 1080p screen points."""
         rg = self.ring
         alive = {it for _, it in self.units}
-        ranking = [(it, 'got' if it == self.got else 'target' if it == self.item and self.target_angle is not None
-                    else 'free' if it in alive else 'gone') for it in self.priority
-                   if it in alive or it == self.got or it == self.item or it in self.taken]
+        entry_of = {tid: self._entry(it, tid) for _, it, tid in self.targets_ids}
+        aim = self.target_entry or self.item
+
+        def status(e):
+            unit = self.ranked_units.get(e)
+            item = unit[2] if unit else e
+            if self.got and item == self.got and (unit is None or e == aim):
+                return 'got'
+            if e == aim and self.target_angle is not None:
+                return 'target'
+            if unit is None:
+                return 'free' if e in alive or e in self.champion_of.values() else 'gone'
+            return 'free' if e in entry_of.values() else 'gone'
+        ranking = [(e, status(e)) for e in self.priority
+                   if e in self.ranked_units or e in alive or e == self.got or e == aim or e in self.taken
+                   or e in self.champion_of.values()]
         # the comp's champions seen on the ring, wanted first when the items are all the same - shown in the list too
         # (the owner, x30.4/x30.9: "the wanted champion should be shown on top left as well")
         seen = set(self.champion_of.values())
@@ -1811,19 +1886,21 @@ class CarouselChaser:
         lane = rg.R + PICKUP + LANE_OUT
         anim = None if self.target_angle is None or self.got else {
             'cx': rg.cx, 'cy': rg.cy, 'R': rg.R, 'K': K, 'a': angle, 'w': self.w, 't': self._now,
-            'label': self.item, 'rank': rank.get(self.item)}
+            'label': self.item, 'rank': rank.get(aim)}
         if anim:
             # the next two free units of the priority list too, thinner (the user, 2026-10-13: show 3, not only the
             # target): what we go for if the target is taken
             others = []
             for it in self.priority:
-                angs = [a for a, u in self.units if u == it]
-                if it not in (self.item, self.got) and angs and len(others) < 2:
-                    others.append({'a': angs[0], 'label': it, 'rank': rank[it]})
+                unit = self.ranked_units.get(it)
+                angs = ([a for a, _, tid in self.targets_ids if entry_of[tid] == it] if unit else
+                        [a for a, u in self.units if u == it])
+                if it not in (aim, self.item, self.got) and angs and len(others) < 2:
+                    others.append({'a': angs[0], 'label': unit[2] if unit else it, 'rank': rank[it]})
             anim['others'] = others
         return {'ring': (rg.cx, rg.cy, rg.R, K), 'pickup': PICKUP, 'lane': lane, 'anim': anim,
                 'path': list(self.path), 'ranking': ranking, 'source': self.source,
-                'rank': rank.get(self.item),
+                'rank': rank.get(aim),
                 'target': target, 'target_marker': marker,
                 'label': self.item,
                 'pos': rg.screen(self.pos) if self.pos is not None else None,

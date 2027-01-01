@@ -363,11 +363,18 @@ class StandaloneClient:
     def accept_ready_check(self):
         if self.phase() != 'ReadyCheck':
             return False
-        if not self.ui.screen()['accept']:
-            return False
-        return self._click_wait(POINTS['accept'], lambda l: '"afkReady":true' in l
-                                or 'Joining game server at Host[' in l
-                                or 'Entering LobbyState[ETFTLobbyState::InGame]' in l)
+        # The log's ReadyCheck is the button on screen ("Match found, showing AFK Check Modal"): click at once, and again
+        # every second while the check is on (the button is dead once accepted). Reading the screen first took 9 of the
+        # check's 10 s, and a second check, 2 s after a stranger declined the first, was missed twice (2026-12-31).
+        before = self.log.read().seq
+        entered = lambda l: ('Joining game server at Host[' in l or 'Entering LobbyState[ETFTLobbyState::InGame]' in l)
+        end = self.now() + 14
+        while self.phase() == 'ReadyCheck' and self.now() < end:
+            self.ui.click(POINTS['accept'])
+            t = self.now() + 1
+            while self.now() < t and self.phase() == 'ReadyCheck':
+                self.sleep(.1)
+        return self.log.confirmed(before, entered)
 
     def dismiss_end_of_game(self):
         if self.phase() in ('None', 'Lobby'):
@@ -410,6 +417,13 @@ class StandaloneClient:
             players = (data.get('statsBlock') or {}).get('players') or []
             ours = our_puuid(self.log.path)
             me = next((p for p in players if ours and p.get('PUUID') == ours), None)
+            if me is None:
+                # the log had none of the requests our_puuid reads (three games of 2026-12-31 kept the screen's place):
+                # our own id is all over it (311 times), another player's only in the match's list (2 each)
+                text = Path(self.log.path).read_text(encoding='utf-8', errors='replace')
+                seen = sorted(((text.count(p['PUUID']), i) for i, p in enumerate(players) if p.get('PUUID')), reverse=True)
+                if len(seen) > 1 and seen[0][0] >= 20 and seen[0][0] >= 5 * seen[1][0]:
+                    me = players[seen[0][1]]
             if not me or type(me.get('ffaStanding')) is not int or not 1 <= me['ffaStanding'] <= 8:
                 return None
             units = lambda p: [(u.get('championName'), u.get('starLevel'), u.get('itemNames'))

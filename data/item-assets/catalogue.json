@@ -1,6 +1,6 @@
 {
   "set": 19,
-  "source": "metatft-19-2026-12-10.json",
+  "source": "metatft-19-2026-12-31.json",
   "items": [
     {
       "name": "Ability Power Booster",
@@ -1408,20 +1408,6 @@
       "sha256": "b0567f63083abe3fa6769f7ec43e9739eb5403045068284a0310fd4f054f68a3"
     },
     {
-      "name": "Prismatic Crownguard",
-      "api_name": "DA_CrownguardRadiant",
-      "category": "radiant",
-      "components": [],
-      "tags": [
-        "Radiant",
-        "Item.Equippable.Item.Radiant",
-        "Item.Equippable.Category.Tank"
-      ],
-      "path": "t_crownguard.png",
-      "url": "https://cdn.metatft.com/file/metatft/items/t_crownguard.png",
-      "sha256": "6a83b450a4dd182c82aafbdec0911fba385843b34241cb66397003da97b78863"
-    },
-    {
       "name": "Prodigy Emblem",
       "api_name": "TFT_Emblem_CHANGEME",
       "category": "emblem",
@@ -1561,6 +1547,20 @@
       "path": "t_bramblevest.png",
       "url": "https://cdn.metatft.com/file/metatft/items/t_bramblevest.png",
       "sha256": "3522a8fe484387a8b1d301531c22470397058f77d9b006418747924ab60f79d8"
+    },
+    {
+      "name": "Radiant Crownguard",
+      "api_name": "DA_CrownguardRadiant",
+      "category": "radiant",
+      "components": [],
+      "tags": [
+        "Radiant",
+        "Item.Equippable.Item.Radiant",
+        "Item.Equippable.Category.Tank"
+      ],
+      "path": "t_crownguard.png",
+      "url": "https://cdn.metatft.com/file/metatft/items/t_crownguard.png",
+      "sha256": "6a83b450a4dd182c82aafbdec0911fba385843b34241cb66397003da97b78863"
     },
     {
       "name": "Radiant Deathblade",

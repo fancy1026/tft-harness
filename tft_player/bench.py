@@ -15,7 +15,8 @@ Only `empty` is a free slot (a move or a buy can land there).
 Empty references are taken in each game from that game's own bench: the arena sets the tiles and it
 changes from game to game, so none are stored (learn_empty, called by the player). A slot is empty
 when, after a median blur (thin overlays: drag outlines) and a tint correction, under 7% of its
-tile differs from the reference; recorded empties score 0.00-0.07, units and containers 0.10-0.82.
+tile differs from the reference; recorded empties score 0.00-0.07, units and containers 0.10-0.82; and nothing
+small stands on it (object_on: one Set 19 meep is 1-3% of the tile).
 A slot without a reference yet is never 'empty'.
 Containers are matched against exemplars cut at several slots (the perspective changes along the
 bench: one slot-1 template scored a slot-7 anvil 0.60, the multi-slot exemplars 0.90), kept as
@@ -42,10 +43,12 @@ CONTAINER = 0.87        # best window's fingerprint match for a container (recor
 EXEMPLAR = (35, 45)     # exemplar size (w, h) at half scale: 70x90 at 1080p
 GRID = (12, 16)         # its sample: columns, rows
 EMPTY = 0.07            # share of the tile differing from the empty reference (empties 0.00-0.07)
+OBJECT = 0.5            # share of a 17 px square that differs in detail: something stands on the tile (object_on)
 SHIFT = 15.0            # and the tile's colour close to the reference's (empties <= 13)
 OBSCURED = 0.35         # share of near-black pixels: a tooltip / panel over the tile
 _templates = None
 _empty = None
+_fine = {}              # the empty references with their small detail kept (object_on)
 CROP_Y = (690, 805)     # 1080p rows of a bench slot crop; columns are the slot centre -52..+53
 
 
@@ -83,8 +86,23 @@ def learn_empty(frame, slots):
     fr = _bench_band(frame)
     refs = empty_refs()
     for i in slots:
-        refs[i] = cv2.medianBlur(slot_crop(fr, i), 11).astype(np.float32)
+        crop = slot_crop(fr, i)
+        refs[i], _fine[i] = (cv2.medianBlur(crop, n).astype(np.float32) for n in (11, 5))
     _memo.clear()
+
+
+def fineness(crop):
+    """How much fine detail a slot's tile shows (mean absolute Laplacian of its grey picture, per brightness)."""
+    grey = cv2.cvtColor(crop[40:], cv2.COLOR_BGR2GRAY).astype(np.float32)
+    return 100 * float(np.abs(cv2.Laplacian(grey, cv2.CV_32F)).mean() / max(grey.mean(), 1.0))
+
+
+def loaded_since(then, crops):
+    """The arena's textures have loaded since the pictures `then` were taken. A game opens on blurred ones for some
+    seconds; they turn sharp on every free tile at once (1.05-2.3 times the detail). then, crops: {slot: crop} of the
+    slots that look free, taken at the two times. One object or unit arriving changes one tile, not all of them."""
+    ratio = [fineness(crops[i]) / max(fineness(then[i]), 0.1) for i in crops if i in then]
+    return len(ratio) >= 2 and min(ratio) >= 0.97 and max(ratio) <= 3.5 and float(np.median(ratio)) >= 1.12
 
 
 def forget_empty():
@@ -137,16 +155,37 @@ def colour_shift(crop, i):
     return float(np.abs(crop[40:].astype(np.float32).mean(axis=(0, 1)) - ref[40:].mean(axis=(0, 1))).max())
 
 
-def tile_like(crop, i):
-    """A tile can change tint or catch a glow. A compact change in its centre can be a bar-less object."""
-    ref = empty_refs().get(i)
+def _detail(crop, i, then=None):
+    """(the tile's fine picture, its empty reference's): the middle of the tile (a hex or selection frame lights its
+    rim), brightness matched, smooth light (a glow, a lit hex beside it) taken out. None without a reference.
+    then: a crop of the bare tile to compare with instead."""
+    ref = cv2.medianBlur(then, 5).astype(np.float32) if then is not None else _fine.get(i) if i in empty_refs() else None
     if ref is None or crop.shape != ref.shape:
+        return None
+    a, r = cv2.medianBlur(crop, 5)[44:].astype(np.float32), ref[44:]
+    a = a * float(np.clip(r.mean() / max(a.mean(), 1.0), 0.4, 3.0))
+    return tuple((x - cv2.GaussianBlur(x, (0, 0), 8))[16:, 26:80] for x in (a, r))
+
+
+def object_on(crop, i, then=None):
+    """Something with edges of its own stands on the tile, however small: one meep covers 1-3% of it. Recorded: bare
+    tiles 0.00-0.25 (0.84 under the debris of a sell), meeps 0.74 and up, anvils and units 0.91 and up. Against a
+    blurred picture of the tile (then) it holds too: bare 0.00-0.06, anvils 0.91 and up."""
+    d = _detail(crop, i, then)
+    if d is None:
         return False
-    diff = (cv2.medianBlur(crop, 11).astype(np.float32) - ref)[40:, 15:90]
-    diff -= np.median(diff, axis=(0, 1))
-    changed = (np.abs(diff).mean(axis=2) > 27).astype(np.float32)
-    centre = changed[:58, 15:60]
-    return changed.mean() < 0.12 and cv2.boxFilter(centre, -1, (19, 19)).max() < 0.40
+    changed = (np.abs(d[0] - d[1]).max(axis=2) > 18).astype(np.float32)
+    return float(cv2.boxFilter(changed, -1, (17, 17)).max()) >= OBJECT
+
+
+def tile_visible(crop, i, match=0.5):
+    """The tile's own texture can be made out: bare, in other light than its reference's (a dimmed arena, a glow), not
+    covered by a card or panel, which hides the texture."""
+    d = _detail(crop, i)
+    if d is None or object_on(crop, i) or occupied_share(crop, i) >= EMPTY:
+        return False
+    a, r = (x.mean(axis=2).ravel() - x.mean() for x in d)
+    return float(a @ r / (np.linalg.norm(a) * np.linalg.norm(r) + 1e-6)) >= match
 
 
 def refresh_empty(frame, slots, bars):
@@ -156,7 +195,7 @@ def refresh_empty(frame, slots, bars):
     seen = classify(frame, bars)
     band = _bench_band(frame)
     learned = [i for i in slots if not bars[i] and seen[i]['kind'] in ('empty', 'unknown')
-               and tile_like(slot_crop(band, i), i)]
+               and tile_visible(slot_crop(band, i), i)]
     if learned:
         learn_empty(frame, learned)
     return learned
@@ -237,7 +276,8 @@ def classify(frame, bench_bars):
             continue
         occ = occupied_share(crop, i)
         shift = colour_shift(crop, i)
-        bare = occ is not None and occ < EMPTY and shift is not None and shift <= SHIFT and tile_like(crop, i)
+        bare = occ is not None and occ < EMPTY and shift is not None and not object_on(crop, i) \
+            and (shift <= SHIFT or tile_visible(crop, i, 0.8))
         dark = float((crop[40:].max(axis=2) < 40).mean())
         cls, conf = (None, 0.0) if bare else container_match(crop)
         if conf >= CONTAINER:
@@ -265,6 +305,104 @@ def choice_cards(frame, fallback=True):
     for two cards when the normal card region is empty."""
     cards = _choice_cards(frame, 930, 1050, 990)
     return cards or (_choice_cards(frame, 956, 976, 965) if fallback else [])
+
+
+CHOICE_MID, CHOICE_PITCH = 960, 241     # 1080p: the row's middle and the step between two cards (Set 19; Set 18: 962, 265)
+
+
+def choice_row(frame):
+    """The centres (1080p x) of an open choice row's cards, left to right, or [] when the shop's place holds no such
+    row. The row is always centred: a card or a gap at its middle tells an odd count from an even one, and each pair
+    outward counts when either side shows a card (a panel can cover one side). Looked at beside the icon, above the
+    name: pop-ups over the cards' lower half do not reach it."""
+    h, w = frame.shape[:2]
+    s = h / 1080
+
+    def share(x0, x1, test):
+        a, b = round(w / 2 + (x0 - 960) * s), round(w / 2 + (x1 - 960) * s)
+        part = frame[round(922 * s):round(950 * s), max(0, a):min(w, b)].astype(np.int16)
+        return float(test(part[..., 0], part[..., 1], part[..., 2]).mean()) if part.size else 0.0
+    brown = lambda r, g, b: (r > 25) & (r > b + 8) & (g > b + 4) & (r < 170)
+    dark = lambda r, g, b: (r < 40) & (b >= r)
+    card = lambda c: min(share(c - 88, c - 45, brown), share(c + 45, c + 88, brown)) > 0.6
+    gap = lambda x: share(x - 8, x + 8, dark) > 0.5
+    best = []
+    for centres in ([CHOICE_MID], [CHOICE_MID - CHOICE_PITCH / 2, CHOICE_MID + CHOICE_PITCH / 2]):
+        if not all(card(c) for c in centres):
+            continue
+        while len(centres) < 4:                    # (five cards fill the panel)
+            left, right = centres[0] - CHOICE_PITCH, centres[-1] + CHOICE_PITCH
+            if not ((card(left) and gap(left + CHOICE_PITCH / 2)) or (card(right) and gap(right - CHOICE_PITCH / 2))):
+                break
+            centres = [left, *centres, right]
+        if len(centres) > 1 and not any(gap((a + b) / 2) for a, b in zip(centres, centres[1:])):
+            continue
+        best = max(best, centres, key=len)
+    # (one card is no choice: the inner halves of an even row's middle two look like one when a panel covers the left ones)
+    return best if len(best) > 1 else []
+
+
+def card_lines(frame, c, y0=945, y1=1045, centred=False):
+    """The boxes (frame pixels) of the lines of words on the choice card at c (1080p x), top to bottom, by pixels: letters
+    are light and never red or gold (a panel's trim). centred: only lines that stand in the middle of the card - between
+    two cards the halves of their words run into both edges."""
+    h, w = frame.shape[:2]
+    s = h / 1080
+    x0, top = round(w / 2 + (c - 108 - 960) * s), round(y0 * s)
+    part = frame[top:round(y1 * s), max(0, x0):round(w / 2 + (c + 108 - 960) * s)].astype(np.int16)
+    x0 = max(0, x0)
+    lit = (part[..., 2] > 130) & (part[..., 2] >= part[..., 0] - 50)
+    on = np.append(lit.sum(axis=1) >= 2, False)
+    out, start = [], None
+    for y, v in enumerate(on):
+        if v and start is None:
+            start = y
+        elif not v and start is not None:
+            xs = np.flatnonzero(lit[start:y].any(axis=0))
+            a, b = xs[0], xs[-1] + 1
+            ok = 8 * s <= y - start <= 34 * s and b - a >= 20 * s
+            if ok and centred:
+                ok = (abs((x0 + (a + b) / 2 - w / 2) / s + 960 - c) < 20 and b - a <= 206 * s
+                      and np.diff(xs).max(initial=0) < 30 * s)
+            if ok:
+                out.append((max(0, round(x0 + a - 8 * s)), max(0, round(top + start - 5 * s)),
+                            min(w, round(x0 + b + 8 * s)), min(h, round(top + y + 5 * s))))
+            start = None
+    return out
+
+
+def text_row(frame):
+    """The centres (1080p x) of a choice row whose cards have no known colour (a trait's own panel), or a card covered: from
+    where its words stand on the row's grid. The row is centred: words on the middle, or on half a step, tell an odd count
+    from an even one, and the furthest card with words the count (five at most: further out are the XP and reroll buttons)."""
+    best = []
+    for steps in ((0, 1, 2), (0.5, 1.5)):
+        seen = [k for k in steps for side in ({k, -k}) if card_lines(frame, CHOICE_MID + side * CHOICE_PITCH, centred=True)]
+        if len(seen) > len(best):
+            best = seen
+    n = round(2 * max(best)) + 1 if best else 0
+    return [CHOICE_MID + (k - (n - 1) / 2) * CHOICE_PITCH for k in range(n)] if n > 1 else []
+
+
+def choice_title_y(frame):
+    """The y (1080p) of the title of a choice panel over the shop: a band of light letters on a dark panel, centred on
+    the screen - or None. Its height differs per panel (Set 19: an anvil's at 846, the True Damage cash-out's at 860).
+    Pixels only (0.2 ms); the caller reads the words there."""
+    h, w = frame.shape[:2]
+    s = h / 1080
+    y0 = round(805 * s)
+    part = frame[y0:round(876 * s), round(w / 2 - 70 * s):round(w / 2 + 70 * s)].max(axis=2)
+    lit = (part > 130).mean(axis=1)
+    on = (np.percentile(part, 30, axis=1) < 75) & (lit > 0.04) & (lit < 0.7)     # (letters fill up to half a line)
+    best, start = None, None
+    for y, v in enumerate(on):                    # (a band that runs out of the strip is the shop bar, no title)
+        if v and start is None:
+            start = y
+        elif not v and start is not None:
+            if 9 * s <= y - start <= 30 * s and (best is None or y - start > best[1] - best[0]):
+                best = (start, y)
+            start = None
+    return None if best is None else round((y0 + (best[0] + best[1]) / 2) / s)
 
 
 def _choice_cards(frame, y0, y1, click_y):

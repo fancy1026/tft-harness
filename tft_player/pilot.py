@@ -27,9 +27,9 @@ from collections import Counter
 
 from tft_player.brain import STAR_POWER, Action, Brain
 from tft_player.catalog import CATALOG
+from tft_player.economy import XP_TO_NEXT
 from tft_player.items import BY_PAIR, COMPONENTS, RECIPES, VALUE, holder_kind, is_remover
 
-XP_TO_NEXT = {1: 2, 2: 2, 3: 6, 4: 10, 5: 20, 6: 36, 7: 60, 8: 68, 9: 68}     # 7->8: 60 in patch 19.1
 COPIES = {1: 1, 2: 3, 3: 9}
 ROUNDS = [(1, 1), (1, 2), (1, 3), (1, 4)] + [(s, r) for s in range(2, 8) for r in range(1, 8)]
 BASE_INCOME = {(1, 1): 0, (1, 2): 2, (1, 3): 2, (1, 4): 3, (2, 1): 4}      # then 5 a round
@@ -42,7 +42,7 @@ def carousel(r):
 def streak_gold(n):
     """Streak bonus for a streak of n (wins or losses) - game-mechanics.md."""
     n = abs(n or 0)
-    return 3 if n >= 6 else 2 if n == 5 else 1 if n >= 3 else 0
+    return 3 if n >= 6 else 2 if n == 5 else 1 if n >= 2 else 0
 
 
 def gold_augment(name):

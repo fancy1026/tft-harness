@@ -9,7 +9,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 from tft_player.gamedata import SOURCES, item_category, item_name, load
-from tft_player.patch_data import with_note
+from tft_player.patch_data import data_source, with_note
 
 OUT = ROOT / 'data' / 'reference'
 
@@ -18,10 +18,14 @@ def patch_version(path):
     return tuple(int(n) for n in re.findall(r'\d+', path.stem))
 
 
-def patch_lines(patches, data_date):
-    """Mark the latest patch current independently of snapshot dates; date older patch history separately."""
+def patch_lines(patches, data_date, data_patch=''):
+    """Mark the latest patch current independently of snapshot dates; date older patch history separately. Game data
+    of a later patch than our newest notes leaves no notes current."""
     out = ''
     current = max(patches, key=patch_version) if patches else None
+    if current and tuple(int(n) for n in re.findall(r'\d+', data_patch or '')) > patch_version(current):
+        out += f'- No change list for patch {data_patch}: the files below already hold its numbers.\n'
+        current = None
     for p in patches:
         head = p.read_text(encoding='utf-8').split('\n', 1)[0]
         newer = max(re.findall(r'\d{4}-\d{2}-\d{2}', head) or ['']) > data_date
@@ -30,7 +34,7 @@ def patch_lines(patches, data_date):
         if p == current:
             status = ('current patch; authoritative where the files below differ'
                       if not newer else status + '; current patch')
-        elif patch_version(p)[0] != patch_version(current)[0]:
+        elif current and patch_version(p)[0] != patch_version(current)[0]:
             status = 'previous set (history)'
         elif not newer:
             status += ' (history)'
@@ -40,37 +44,39 @@ def patch_lines(patches, data_date):
 
 MECHANICS = """# Game mechanics (Set {set_number})
 
-Patch changes come from Riot. Shop odds and economy figures carry forward from the earlier reference.
-Pool sizes are cross-checked against the lookup.
+"Seen" means read on screen in our own Set 19 games. Pool sizes are from the game data.
 
 ## Rounds
 - Stage 1 is against monsters (PvE) and pays loot. From stage 2 each stage is rounds x-1 to x-7:
   player fights, one carousel (x-4) and a monster round (x-7) that drops loot.
 - Opening encounter at 1-1. Carousels start at 2-4, then x-4 each stage. Lowest HP picks first.
-- Patch 19.1 removes the all-2-cost Stage 2 and all-3-cost Stage 3 variants and reduces
-  the frequency of the extra-5-cost variant from Stage 4 onward.
+- Carousels with only 2-costs (Stage 2) or only 3-costs (Stage 3) are not in this set. One with more
+  5-costs can come from Stage 4 on (Riot, 19.1).
 - Stage 1 minions no longer give one-component openers. Training Dummy starts at 650 HP.
 - Augment choices at 2-1 and 3-2 (seen) and 4-2. Three options, each rerollable once (seen).
-- Planning phase: about 30 seconds (seen). Losing a player fight costs HP (stage damage plus
-  damage per surviving enemy unit); winning costs nothing. Out at 0 HP.
+- Planning phase: 30 seconds; 50 on the augment rounds; 20 on 1-4 and the monster rounds x-7; 15 on
+  1-3 (seen). A carousel round has none.
+- Losing a player fight costs HP: 2 in stage 2, 6 in stage 3, 7 in stage 4, 10 in stage 5, 12 in stage 6,
+  17 in stage 7, plus 1 for each surviving enemy unit (littlebuddybot.com, patch 19.2b). Winning
+  costs nothing. Out at 0 HP.
 
 ## Gold
 - Round income: 1-2: 2, 1-3: 2, 1-4: 3, 2-1: 4, then 5 gold every round.
 - Interest: +1 per 10 gold held (counted before the round income), up to +5 at 50 gold.
 - PvP win: +1 gold. PvP loss: 0.
-- Streak bonus (wins or losses in a row): 5 in a row +2, 6 or more +3. For shorter streaks the
-  sources differ: op.gg (Set 18) gives +1 from 2 in a row; the wiki gives +1 from 3 in a row.
+- Streak bonus (wins or losses in a row): 2 to 4 in a row +1, 5 in a row +2, 6 or more +3 (seen).
   The streak number is on screen next to the gold (a blue flame = loss streak, orange = win).
 
 ## Level and XP
-- Buying XP: 4 gold for 4 XP. Passive XP each round is not confirmed by these sources.
+- Buying XP: 4 gold for 4 XP. Each planning phase starts with 2 free XP from 1-4 on (seen); a carousel round
+  gives none.
 - XP needed to reach each level: 3: 2, 4: 6, 5: 10, 6: 20, 7: 36, 8: 60, 9: 68, 10: 68.
-  (Levels 3-6 also seen in our games.)
+  (Seen in our games.) The Cheaper Levels encounter takes 2 off each.
 - Level = the number of units you can field.
 
 ## Shop
 - 5 cards. Rerolling costs 2 gold. A new shop comes each round unless locked.
-- Odds by level (1/2/3/4/5-cost %): L1 100/0/0/0/0, L2 75/25/0/0/0, L3 75/25/0/0/0,
+- Odds by level (1/2/3/4/5-cost %): L1 100/0/0/0/0, L2 100/0/0/0/0 (seen), L3 75/25/0/0/0,
   L4 55/30/15/0/0, L5 45/33/20/2/0 (also seen on screen), L6 30/40/25/5/0, L7 16/30/43/10/1,
   L8 15/20/32/30/3, L9 10/17/25/33/15, L10 5/10/20/40/25.
 - Copies of each champion in the shared pool: 1-cost 30, 2-cost 25, 3-cost 18, 4-cost 10,
@@ -246,12 +252,13 @@ def main():
 
     for patch in patches:
         shutil.copyfile(patch, OUT / patch.name)
-    current_patch = patches[-1].stem[6:] if patches else 'unknown'
     meta_summary = ('See metatft/comps.md for the current ranked comp snapshot.' if meta_current
                     else 'The local MetaTFT ranked comp snapshot belongs to an earlier set.')
-    write('README.md', f"""# Reference files - TFT Set {data.set}, patch {current_patch}
+    write('README.md', f"""# Reference files - TFT Set {data.set}
 
-{patch_lines(patches, generated[:10])}
+{data_source()}
+
+{patch_lines(patches, generated[:10], data.patch)}
 MetaTFT game lookup {data.path.name}, generated {generated}.
 - game-mechanics.md covers rounds, economy, shop, unlocks, units and items.
 - champions.md covers shop champions, traits, stats, abilities and unlock conditions.

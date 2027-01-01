@@ -1,0 +1,16 @@
+{
+ "set": "TFTSet19",
+ "about": "Spellings the Chinese client (zh_MY) shows that neither MetaTFT nor Community Dragon lists; read in our own games. tools/fetch_names_zh.py adds them to names-zh.json.",
+ "names": {
+  "炫音返场": "Encore",
+  "造星者": "Hitmaker",
+  "联名": "Collab",
+  "无效节拍": "Illbeats",
+  "极光": "Aurora",
+  "斯秘奇": "Smeech",
+  "回收装置": "Salvager",
+  "造星者徽章": "Hitmaker Emblem",
+  "雄心之钢": "Heartsteel",
+  "圣光冕卫": "Radiant Crownguard"
+ }
+}

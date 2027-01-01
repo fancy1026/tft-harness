@@ -6,6 +6,8 @@
     python tools/play.py vanguard rengar     a comp by its name on metatft.com/comps (words in any order)
     python tools/play.py 426004              a comp by its MetaTFT number
     python tools/play.py ... --yes           no confirmation question
+    python tools/play.py ... --mode coach    you play, the model advises (coach) or the model plays (autoplay);
+                                             asked without it. F7 switches between the two at any time in the game
     python tools/play.py ... --model openrouter:openai/gpt-6-sol    the model, without the menu: claude[:<id>]
                                              (Claude login), claude-key[:<id>] (Anthropic API key),
                                              codex[:<id>] (ChatGPT login), openai:<id> or openrouter:<id>
@@ -197,6 +199,18 @@ def describe(c):
     return '\n'.join(out)
 
 
+def choose_mode():
+    """Who plays at the start of the game: F7 switches at any time."""
+    print('Who plays?')
+    print('  1  Coach Mode  you play, the AI advises on screen')
+    print('  2  Autoplay    the AI plays, you watch')
+    while True:
+        got = ask('Mode [1-2]: ')
+        if got in ('1', '2'):
+            print()
+            return {'1': 'coach', '2': 'autoplay'}[got]
+
+
 def confirm(c):
     print('\n' + describe(c) + '\n')
     return ask('Play this comp? [Enter = yes, n = choose another]: ').lower() in ('', 'y', 'yes')
@@ -223,6 +237,15 @@ def main():
     args = [a for a in args if a != '--yes']
     k = next((i for i, a in enumerate(args) if a.startswith('--')), len(args))
     words, rest = ' '.join(args[:k]), args[k:]
+    if '--mode' in rest:
+        i = rest.index('--mode')
+        mode = rest[i + 1].lower() if i + 1 < len(rest) else ''
+        if mode not in ('coach', 'autoplay'):
+            sys.exit('--mode: coach or autoplay')
+        del rest[i:i + 2]
+    else:
+        mode = 'autoplay' if yes else choose_mode()       # (--yes: no questions, as before)
+    os.environ['TFT_EXECUTOR'] = 'off' if mode == 'coach' else 'on'       # read by tft_player.game
     if '--model' in rest:                   # checked before the comp is chosen: a wrong name fails at once
         from tft_player.coach import use_model
         i = rest.index('--model')
@@ -253,10 +276,10 @@ def main():
         print()
     if choice != 'flex':
         prepare(choice)
-    print('\nPlaying: ' + ('flex' if choice == 'flex' else f'{choice.name}'), flush=True)
-    print('F7  pause / continue: while paused the bot sends no input and asks the model nothing; it keeps\n'
-          '    watching, and on continue it plans again from the game as it is then. Do not change units while paused.\n'
-          'F8  stop: all input stops and the bot closes at once. The match goes on - you can play it yourself.\n',
+    print(('\nCoach Mode: ' if mode == 'coach' else '\nPlaying: ') + ('flex' if choice == 'flex' else f'{choice.name}'), flush=True)
+    print('F7  switch who plays, at any time: you (the AI only advises, nothing is clicked for you) or the AI. The overlay\n'
+          '    stays up and shows who plays. When you hand the game back, the AI plans from the game as you left it.\n'
+          'F8  turn everything off. The match goes on - you can play it yourself.\n',
           flush=True)
     # by name: MetaTFT renumbers its comps each patch (425002 -> 426004 on 2026-10-12)
     sys.argv = [str(ROOT / 'tools' / 'play_comp.py'), '--comp', 'flex' if choice == 'flex' else choice.name, *rest]

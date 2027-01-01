@@ -58,6 +58,13 @@ USES = re.compile(r'(\d+)\s*次')           # "(剩余3次)" -> "(3 uses left)"
 PLACE = re.compile(r'第\s*([1-8])\s*名')    # "第4名" -> "4TH PLACE"
 ORDINAL = {1: 'ST', 2: 'ND', 3: 'RD'}
 
+
+def plain_numerals(text):
+    """OCR reads the tier of a Chinese card ("珠光莲花 II") as one character, "Ⅱ" or "ⅡI" (both are II on the
+    recorded cards). Left as it was, the tier was dropped: the model got the name and text of the lowest tier."""
+    return (text or '').replace('ⅡI', 'II').replace('Ⅰ', 'I').replace('Ⅱ', 'II').replace('Ⅲ', 'III')
+
+
 _names = None
 
 
@@ -77,7 +84,7 @@ def names():
 def name_en(text):
     """A Chinese name -> its English name, or None: exact only. A near miss (OCR drops or swaps a character, the
     client spells a name its own way) is left to match_zh, which compares only the names that fit the place read."""
-    return names().get(re.sub(r'\s', '', text or ''))
+    return names().get(re.sub(r'\s', '', plain_numerals(text)))
 
 
 _spellings = {}
@@ -96,14 +103,24 @@ def match_zh(text, english, cutoff=None):
     table = _spellings[key]
     if cutoff is None:          # one character in two (保镖 / 保镳) among few names (traits); stricter among many
         cutoff = 0.5 if len(table) <= 200 else 0.67
-    hit = difflib.get_close_matches(t, table, n=1, cutoff=cutoff)
-    return table[hit[0]] if hit else None
+    # two characters more or fewer: another name (超级变形重组器 is not 变形重组器)
+    hit = [zh for zh in difflib.get_close_matches(t, table, n=3, cutoff=cutoff) if abs(len(zh) - len(t)) < 2]
+    if hit:
+        return table[hit[0]]
+    # a 2-3 character name with one character misread is under the cutoff (Yone 犽凝 read 羽凝 or 牙凝, Smeech 斯米奇
+    # read 斯秘奇): the same length with one character different, one that no name of the list has (else it can be a
+    # name the list lacks), and no other name as near
+    known = set(''.join(table))
+    near = {en for zh, en in table.items() if len(zh) == len(t)
+            and [b in known for a, b in zip(zh, t) if a != b] == [False]}
+    return near.pop() if len(near) == 1 else None
 
 
 def to_en(text):
     """OCR text -> English. Unchanged when it has no Chinese."""
     if not text or not CJK.search(text):
         return text
+    text = plain_numerals(text)
     exact = dict(WORDS).get(text.strip())
     if exact:                                     # a button or title that is only the word: just its English (开始 is
         return exact                              # also an augment's name)
@@ -164,7 +181,8 @@ LABELS = {
     'AI DECISION': 'AI 决策', 'TARGET COMP': '目标阵容', 'EXECUTION': '执行', 'STRATEGY': '策略',
     'Waiting for the first decision.': '等待第一个决策。', 'No steps yet this round.': '本回合还没有操作。',
     'The model is preparing its strategy…': '模型正在准备策略…', 'strategy: preparing…': '策略：准备中…',
-    'answered in': '用时', 'priority': '优先级', 'PAUSED': '已暂停', 'resume': '继续', 'stop': '停止',
+    'answered in': '用时', 'priority': '优先级', 'AI PLAYS': 'AI 操作中', 'YOU PLAY': '你在操作', 'off': '关闭', 'you': '你来',
+    'stop': '停止', 'PICK': '选择', 'LOOK': '查看',
     'MODEL': '模型', 'TAKING': '拿取', 'COMBAT': '战斗', 'ECONOMY': '经济', 'thinking': '思考中',
     'SELL': '出售', 'BUY': '购买', 'LEVEL': '升级', 'BOARD': '站位', 'ITEMS': '装备', 'ITEM': '装备',
     'OPEN': '打开', 'NEXT': '下一步', 'ECON': '经济', 'NOTE': '备注', 'NOW': '当前', 'AUGMENT': '强化符文',

@@ -53,50 +53,102 @@ def surrender_button(reader, frame):
 
 
 def surrender(cap, inp, client, log):
-    """Escape -> Settings menu -> Surrender -> confirm. The menu and the confirmation are
-    recognised by OCR of their text (the menu's button row: our overlay covers its title at
-    16:10); success by the client's gameflow phase, never by a click alone."""
+    """Escape -> Settings menu -> Surrender -> confirm. The menu and the confirmation are recognised by reading their
+    fixed lines (a text search over the screen took 5 s, and the next Escape then closed the open menu: live game 2,
+    2026-12-31); every look is at a frame newer than our last input. Escape opens and closes the menu, so it is sent only
+    after a look without a menu. Success by the client's gameflow phase, never by a click alone. Once we are eliminated
+    there is nothing to surrender: EXIT NOW is clicked instead."""
     from tft_player.screen import ScreenReader
-    reader = ScreenReader()
-
-    def screen():
-        got = cap.read()
-        return got[0] if got is not None else None
+    reader = surrender.__dict__.setdefault('reader', None) or ScreenReader()
+    surrender.reader = reader
 
     def ended():
         return client.phase() in ('PreEndOfGame', 'EndOfGame', 'WaitingForStats')
 
-    for _ in range(4):
+    def look(sent, wait=3.0, clicked=False):
+        """What stands on the screen after the input sent at `sent`: ('dialog' | 'menu' | 'out' | None, menu row, frame).
+        clicked: SURRENDER was clicked - the menu still standing is no answer before the wait is over."""
+        end, f, last = time.time() + wait, None, (None, None)
+        while time.time() < end:
+            got = cap.read()
+            if got is None or got[1] < sent + 0.3:             # (the menu fades in)
+                time.sleep(0.05)
+                continue
+            f = got[0]
+            if reader.surrender_dialog(f):
+                return 'dialog', None, f
+            row = reader.menu_row(f)
+            if reader.exit_now(f) or row and 'LEAVE' in row['text']:
+                return 'out', row, f
+            last = ('menu', row) if row else (None, None)
+            if row and not clicked:
+                break
+            time.sleep(0.2)
+        return (*last, f)
+
+    def confirm_button(f):
+        """The confirmation where the fixed lines do not know it (the standalone client's has not been recorded): its
+        lowest button-like word in the middle of the screen, searched once after our click on SURRENDER."""
+        h, w = f.shape[:2]
+        x0, y0 = round(w / 2 - 400 * h / 1080), round(300 * h / 1080)
+        found = [(y, x, t.strip().upper()) for x, y, _, t in
+                 reader._detect(f[y0:round(790 * h / 1080), x0:w - x0], 'surrender_dialog')]
+        log(ev='surrender_dialog_words', words=[t for _, _, t in sorted(found)][:20])
+        if not any('SURRENDER' in t for _, _, t in found):
+            return None
+        yes = [(y, x) for y, x, t in found if t in ('SURRENDER', 'YES', 'CONFIRM', 'ACCEPT', 'OK')]
+        if not yes:
+            return None
+        y, x = max(yes)
+        return 960 + (x0 + x - w / 2) * 1080 / h, (y0 + y) * 1080 / h
+
+    sent, seen, said, clicked = 0.0, False, 0, False
+    for _ in range(8):
         if ended():
             return 'surrendered'
-        f = screen()
-        if f is not None and reader.surrender_dialog(f):
-            inp.click((1069, 624))      # confirm
+        what, row, f = look(sent, 3.0 if sent else 1.0, clicked)
+        at = (1069, 624) if what == 'dialog' else confirm_button(f) if clicked and what != 'out' and f is not None else None
+        clicked = False
+        if at:
+            inp.click(at)               # confirm
             for _ in range(20):
                 if ended():
                     return 'surrendered'
                 time.sleep(0.5)
-            continue
-        if f is not None and reader.settings_open(f):
-            inp.click((955, 915))       # Surrender (greyed out before 3-2)
-            time.sleep(0.8)
-            continue
-        at = surrender_button(reader, f)
-        if at is not None:
-            # the 18.6 standalone client's menu sits elsewhere (its buttons at y 900 of 1200, not under the fixed
-            # crops): the SURRENDER button is found by its text (11-06 live check: 'settings menu not seen')
-            c = inp.client
-            inp.click(c.from_screen((c.left + at[0], c.top + at[1])))
-            time.sleep(0.8)
-            continue
-        inp.key('escape')
-        time.sleep(0.8)
-    if ended():
-        return 'surrendered'
-    f = screen()
-    if f is None or not (reader.settings_open(f) or reader.surrender_dialog(f) or surrender_button(reader, f)):
-        return 'settings menu not seen'
-    return 'no end-of-game phase after confirming'
+            sent = time.time()
+        elif what == 'out':
+            if row:                     # the menu over the end screen: closed first
+                inp.click(row['close'])
+            else:
+                inp.click(reader.exit_now(f) or (960, 505))
+                for _ in range(20):
+                    if ended():
+                        break
+                    time.sleep(0.5)
+                return 'eliminated'
+            sent = time.time()
+        elif what == 'menu':
+            if said >= 2:               # SURRENDER is greyed out (too early): the menu is closed again
+                inp.click(row['close'])
+                return 'no confirmation after clicking SURRENDER'
+            seen, said, clicked = True, said + 1, True
+            inp.click(row['surrender'])
+            sent = time.time()
+        else:
+            # after an Escape: a menu whose lines are not known (another window size) is searched by its text, slowly,
+            # before the next Escape could close it
+            hit = surrender_button(reader, f) if sent else None
+            if hit and said >= 2:
+                inp.key('escape')
+                return 'no confirmation after clicking SURRENDER'
+            if hit:
+                h, w = f.shape[:2]
+                seen, said, clicked = True, said + 1, True
+                inp.click((960 + (hit[0] - w / 2) * 1080 / h, hit[1] * 1080 / h))
+            else:
+                inp.key('escape')
+            sent = time.time()
+    return 'no end-of-game phase after confirming' if seen else 'settings menu not seen'
 
 
 def main():
@@ -175,21 +227,101 @@ def load_harness():
 META_MAX_AGE_H = 48
 
 
-def update_meta(max_age_h=META_MAX_AGE_H):
-    """The MetaTFT data and the model's reference files, downloaded again when older than max_age_h
-    (plain downloads, no model calls); META is reloaded in place. Returns what happened, in a few words."""
+def run_tools(*tools):
+    """Run tools/<name> one after the other -> None, or the first failure in a few words."""
     import subprocess
-    cur = ROOT / 'data' / 'meta' / 'current.json'
-    if cur.exists() and time.time() - cur.stat().st_mtime < max_age_h * 3600:
-        return f'data fresh ({(time.time() - cur.stat().st_mtime) / 3600:.1f} h old)'
-    for tool in ('fetch_meta.py', 'build_reference.py'):
+    for tool in tools:
         r = subprocess.run([sys.executable, str(ROOT / 'tools' / tool)], cwd=ROOT, capture_output=True,
                            text=True, encoding='utf-8', errors='replace')
         if r.returncode:
             return f'{tool} failed: {(r.stderr or r.stdout).strip().splitlines()[-1:]}'
+    return None
+
+
+BUILD = ('fetch_assets.py', 'fetch_meta.py', 'build_reference.py')      # build_reference last: game_data_built reads it
+
+
+def game_data_built():
+    """Whether the reference files, the last thing built, are made from the game data we have."""
+    from tft_player import gamedata
+    path = gamedata.latest_path()
+    made = json.loads(path.read_text(encoding='utf-8'))['_metadata'].get('generated')
+    try:
+        text = (ROOT / 'data' / 'reference' / 'README.md').read_text(encoding='utf-8')
+    except OSError:
+        return False
+    return f'{path.name}, generated {made}' in text
+
+
+def update_game_data():
+    """The set's champions, traits, items and augments: MetaTFT's file in place of ours when it is newer
+    (gamedata.newer_lookup), and everything built from it. A failed build puts the old file back.
+    -> (changed, what happened)."""
+    from tft_player import gamedata
+    content, said = gamedata.newer_lookup()
+    if content is None:
+        if game_data_built():
+            return False, said
+        # the program was closed while the last update was being built: the build is finished now
+        why = run_tools(*BUILD)
+        if why:
+            return False, f'{said}; its unfinished build failed again: {why}'
+        reload_game_data()
+        return True, f'{said}; its unfinished build is done'
+    before = {p: p.read_bytes() for p in gamedata.SOURCES.glob('metatft-*.json')}
+    try:
+        path = gamedata.save_lookup(content, json.loads(content))
+    except OSError as e:                     # no right to write, a full disk
+        return False, f'game data kept, the new one could not be saved: {e}'
+    # the icons and lists first; the MetaTFT comps take their names and card texts from the new file
+    why = run_tools(*BUILD)
+    if why:
+        if path in before:
+            path.write_bytes(before[path])
+        else:
+            path.unlink()
+        run_tools('build_factual_catalogue.py', 'build_reference.py')
+        return False, f'game data kept, the new one could not be built: {why}'
+    reload_game_data()
+    return True, said
+
+
+def reload_game_data():
+    """What the loaded modules keep of the game data, read again in place (as META.__init__ does for the comps).
+    Item icons and recipes are read when tft_player.items is imported: an item new in a patch counts from the next start."""
+    from tft_player import choice, emblems, items, patch_data, state, trait_text
+    from tft_player.catalog import CATALOG
     from tft_player.meta import META
+    from tft_player.screen import ScreenReader
+    for module in (patch_data, trait_text, choice, items):
+        for f in list(vars(module).values()):
+            if hasattr(f, 'cache_clear'):
+                f.cache_clear()
+    items._DESC.clear()
+    state._OBJECTS = ScreenReader.ITEM_NAMES = None
+    emblems.reload()
+    # every module holds these same objects. The new contents go in at one stroke: a game may be running (the refresh
+    # is a background thread), and __init__ would leave them empty while it reads
+    CATALOG.__dict__.update(type(CATALOG)().__dict__)
+    META.__dict__.update(type(META)().__dict__)
+
+
+def update_meta(max_age_h=META_MAX_AGE_H):
+    """The game data when MetaTFT has a newer one (checked at every game), then the MetaTFT comps and the model's
+    reference files, downloaded again when older than max_age_h (plain downloads, no model calls); META is reloaded
+    in place. Returns what happened, in a few words."""
+    from tft_player.meta import META
+    changed, said = update_game_data()
+    if changed:
+        return f'{said}; MetaTFT patch {META.patch}, {len(META.comps)} comps'
+    cur = ROOT / 'data' / 'meta' / 'current.json'
+    if cur.exists() and time.time() - cur.stat().st_mtime < max_age_h * 3600:
+        return f'{said}; comps fresh ({(time.time() - cur.stat().st_mtime) / 3600:.1f} h old)'
+    why = run_tools('fetch_meta.py', 'build_reference.py')
+    if why:
+        return f'{said}; {why}'
     META.__init__()                  # every module holds this same object
-    return f'data refreshed: patch {META.patch}, {len(META.comps)} comps'
+    return f'{said}; comps refreshed: patch {META.patch}, {len(META.comps)} comps'
 
 
 def refresh_meta():
@@ -279,6 +411,7 @@ def play_one(client, args):
     from tft_player import coach
     from tft_player.lobby import enter_match
     from tft_player.setup import INI, ensure_settings, fullscreen_client
+    from tft_player.game import coach_mode
     started_ms = int(time.time() * 1000)
     client.begin_game(started_ms)
     run_dir = ROOT / 'runs' / time.strftime('%Y%m%d-%H%M%S')
@@ -289,7 +422,8 @@ def play_one(client, args):
         print(json.dumps({'settings': str(INI), 'changed': changed}), flush=True)
         if client.phase() in ('Lobby', 'None'):
             # the owner (x18.3): a window that is not the screen's size -> the client is restarted full screen
-            done = fullscreen_client()
+            # (Coach Mode: the person's own client is not closed and opened again)
+            done = None if coach_mode() else fullscreen_client()
             if done:
                 print(json.dumps({'fullscreen_restart': done}), flush=True)
     print(json.dumps({'phase': client.phase(), 'queue': client.queue_id()}), flush=True)
@@ -314,7 +448,7 @@ def play_one(client, args):
         refresh = refresh_meta()            # ~3 min of MetaTFT downloads, no model tokens: runs while we queue
         if coach._cli()[0]:
             prep = start_preparation(refresh)
-        if args.auto_queue:
+        if args.auto_queue and not coach_mode():
             res = enter_match(client, emit=lambda e: print(json.dumps(e), flush=True), timeout=1800,
                               queue_id=1100 if args.ranked else 1090)   # Normal by default (the user, 2026-10-14)
         else:
@@ -358,14 +492,9 @@ def play_one(client, args):
                 result = surrender(cap, inp, client, p.log)
                 print('surrender:', result, flush=True)
                 p.log(ev='surrender', result=result, attempt=attempt)
-                if result == 'surrendered':
+                if result in ('surrendered', 'eliminated'):
                     break
-                # greyed-out Surrender (too early) or a missed click: close the menu, wait, retry
-                from tft_player.screen import ScreenReader
-                got = cap.read()
-                if got is not None and ScreenReader().settings_open(got[0]):
-                    inp.click((1476, 163))      # close the menu before retrying
-                time.sleep(8)
+                time.sleep(8)                   # SURRENDER greyed out (too early) or a missed click: again later
     except Stopped as e:
         result = f'stopped: {e}'
         print(result, flush=True)
@@ -400,7 +529,8 @@ def play_one(client, args):
             time.sleep(2)
         time.sleep(3)
         try:
-            client.dismiss_end_of_game()
+            if not coach_mode():
+                client.dismiss_end_of_game()
         except Exception as e:
             print('dismiss failed:', e)
         from tft_player.ending import fetch_placement

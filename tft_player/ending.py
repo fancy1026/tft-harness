@@ -24,7 +24,6 @@ PLAYING = ('GameStart', 'InProgress', 'Reconnect')
 # buttons that only exist once we are out. NOT the Settings menu's "EXIT TFT",
 # which is there all game and would abandon a game we are still in.
 EXIT_WORDS = ('EXIT NOW', 'EXIT GAME', 'LEAVE GAME')
-EXIT_TFT_BUTTON = (756, 916)        # Settings menu, left of Surrender (1920x1080 reference)
 SCAN_EVERY = 5.0
 
 

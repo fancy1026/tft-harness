@@ -77,15 +77,24 @@ def _chinese_text(tk):
     tk.Canvas.create_text, tk.Canvas.itemconfigure, tk.Canvas._tft_zh = create_text, itemconfigure, True
 
 
+def panel_box(name):
+    """A panel's box now. The EXECUTION panel ends left of the level number, wherever the game's bottom HUD stands
+    (screen.HUD_DX: 72 px further left on the 2560x1600 client of 2026-12 - the panel's rows hid the level from our own
+    capture, and a level unread closed the shop for the whole of 4-3 in run 20261231-061736)."""
+    from tft_player import screen
+    x0, y0, x1, y1 = PANELS[name]
+    return (x0, y0, x1 + min(0, screen.HUD_DX), y1) if name == 'bottom_left' else (x0, y0, x1, y1)
+
+
 def panel_rects(w, h):
     """The panels' boxes (x0, y0, x1, y1) in a w x h game frame: what lies under them is ours, not the game's."""
     s = h / 1080
     return [(max(0, round(w / 2 + (x0 - 960) * s)), round(y0 * s), min(w, round(w / 2 + (x1 - 960) * s)),
-             round(y1 * s)) for x0, y0, x1, y1 in PANELS.values()]
+             round(y1 * s)) for x0, y0, x1, y1 in map(panel_box, PANELS)]
 
 
-# the keys, left of the stage bar at the top (the user, 2026-10-14): F7 pause / continue, F8 stop; amber while paused
-# (game.PAUSED). Clear of the AI DECISION panel (x < 560) and the stage bar (from x ~735; ~770 in stage 1)
+# the keys, left of the stage bar at the top: who plays now, F7 to switch, F8 off (the user, 2026-12-31); amber while the
+# person plays (game.EXECUTOR_OFF). Clear of the AI DECISION panel (x < 560) and the stage bar (from x ~735; ~770 in stage 1)
 KEYS_BOX = (568, 6, 730, 34)
 TITLES = {'top_left': 'AI DECISION', 'top_right': 'TARGET COMP', 'bottom_left': 'EXECUTION',
           'bottom_right': 'STRATEGY'}
@@ -141,14 +150,13 @@ def _font(c, px, weight='normal'):
     return _FONTS[key]
 
 
-def draw_keys(c, w, h, s, paused):
-    """The keys box: 'F7 pause · F8 stop', or amber 'PAUSED · F7 resume · F8 stop' while paused."""
+def draw_keys(c, w, h, s, person):
+    """The keys box: who plays now, and the keys - 'AI PLAYS  F7 you play  F8 off', amber 'YOU PLAY  F7 AI plays  F8 off'."""
     c.delete('all')
-    c.create_rectangle(0, 0, w - 1, h - 1, fill='#3a2a08' if paused else BG, outline=AMBER if paused else BORDER,
-                       width=max(1, round(1.5 * s)) if paused else 1)
-    parts = ([('PAUSED', AMBER, 'bold'), ('  F7', GOLD, 'bold'), (' resume', TEXT, 'normal'), ('  F8', GOLD, 'bold'),
-              (' stop', TEXT, 'normal')] if paused else
-             [('F7', GOLD, 'bold'), (' pause', TEXT, 'normal'), ('   F8', GOLD, 'bold'), (' stop', TEXT, 'normal')])
+    c.create_rectangle(0, 0, w - 1, h - 1, fill='#3a2a08' if person else BG, outline=AMBER if person else BORDER,
+                       width=max(1, round(1.5 * s)) if person else 1)
+    parts = [('YOU PLAY' if person else 'AI PLAYS', AMBER if person else TEXT, 'bold'), ('  F7', GOLD, 'bold'),
+             (' AI' if person else ' you', TEXT, 'normal'), ('  F8', GOLD, 'bold'), (' off', TEXT, 'normal')]
     for px in (14, 13, 12, 11, 10):              # the largest font that fits in one line
         fonts = [_font(c, px * s, wt) for _, _, wt in parts]
         width = sum(f.measure(t) for (t, _, _), f in zip(parts, fonts))
@@ -432,12 +440,12 @@ def _blocks(c, d, s, width, lines=99):
             c.create_text(x, y, text=f"priority {car.get('version') or '-'}" + (f"  ·  {car['note']}" if car.get('note') else ''),
                           anchor='nw', fill=GOLD, font=_font(c, 12 * s, 'bold'))
             y += round(19 * s)
-            for k, (it, st) in enumerate(rows):
+            for k, (it, st, icon) in enumerate(rows):
                 if y + lh > bottom:
                     break
                 mark, color = {'got': ('✓', GREEN), 'target': ('→', TEXT), 'gone': ('✗', RED)}.get(st, (str(k + 1), MUTED))
                 c.create_text(x, y + lh / 2, text=mark, anchor='w', fill=color, font=_font(c, 14 * s, 'bold'))
-                _item_icon(c, x + round(18 * s), y + round(1 * s), round(18 * s), it, s)
+                _item_icon(c, x + round(18 * s), y + round(1 * s), round(18 * s), icon, s)
                 f = _font(c, 14 * s, 'bold' if st == 'target' else 'normal')
                 tid = c.create_text(x + round(42 * s), y + lh / 2, text=it, anchor='w',
                                     fill=color if st != 'free' else TEXT, font=f)
@@ -893,7 +901,7 @@ class Overlay:
     def _button_box(self, name, collapsed, s):
         """Where a panel's button window goes: in its header's corner (the open panel leaves room for it),
         widened to a tab with the name when collapsed."""
-        x, y, bw, bh = self._box(PANELS[name])
+        x, y, bw, bh = self._box(panel_box(name))
         size = round(BUTTON * s)
         w = round((len(TITLES[name]) * 8 + 34) * s) if collapsed else size
         top = y + round(8 * s)
@@ -926,13 +934,13 @@ class Overlay:
                 # 20261021-115623); the model's screenshots show the plain game too. Windows 10 2004+
                 user32.SetWindowDisplayAffinity(hwnd, 0x11)          # WDA_EXCLUDEFROMCAPTURE
 
-        for name, box in PANELS.items():
+        for name in PANELS:
             w = tk.Toplevel(root)
             w.overrideredirect(True)
             w.attributes('-topmost', True)
             w.attributes('-alpha', ALPHA)
             w.attributes('-transparentcolor', KEY)
-            x, y, bw, bh = self._box(box)
+            x, y, bw, bh = self._box(panel_box(name))
             w.geometry(f'{bw}x{bh}+{x}+{y}')
             cv = tk.Canvas(w, width=bw, height=bh, bg=KEY, highlightthickness=0)
             cv.pack()
@@ -991,7 +999,7 @@ class Overlay:
         keys_cv = tk.Canvas(kw, width=kbw, height=kbh, bg=KEY, highlightthickness=0)
         keys_cv.pack()
         styled(kw, True)
-        from tft_player.game import PAUSED
+        from tft_player.game import EXECUTOR_OFF
         data['path'] = None
         tracker = Tracker()
         state = {'drawn': {}}
@@ -1011,6 +1019,13 @@ class Overlay:
                 return
             if got:
                 data.update(stamp(got, tracker, now))
+            x, y, bw, bh = self._box(panel_box('bottom_left'))
+            if canvases['bottom_left'][1] != bw:             # the bottom HUD's offset was found: the panel makes way
+                wins['bottom_left'].geometry(f'{bw}x{bh}+{x}+{y}')
+                canvases['bottom_left'][0].configure(width=bw, height=bh)
+                canvases['bottom_left'] = (canvases['bottom_left'][0], bw, bh)
+                state['drawn'].pop('bottom_left', None)
+                place_button('bottom_left')
             for name, (cv, bw, bh) in canvases.items():
                 d = data.get(name)
                 if name in collapsed:
@@ -1038,10 +1053,17 @@ class Overlay:
             for cv, _, _ in canvases.values():
                 if _CYC.get(cv):
                     _cycle_tick(cv, now)
-            paused = PAUSED.is_set()
-            if state['drawn'].get('keys') != paused:
-                state['drawn']['keys'] = paused
-                draw_keys(keys_cv, kbw, kbh, s, paused)
+            person = EXECUTOR_OFF.is_set()
+            if state['drawn'].get('keys') != person:
+                state['drawn']['keys'] = person
+                draw_keys(keys_cv, kbw, kbh, s, person)
+            if now - state.get('raised', 0) > 1.0:
+                # a click into the game puts the game's window in front of ours: ours go back on top (no focus taken)
+                state['raised'] = now
+                for win in (pw, *wins.values(), kw, *(b for b, _ in buttons.values())):
+                    if win.winfo_viewable():
+                        user32.SetWindowPos(ctypes.c_void_p(user32.GetParent(win.winfo_id()) or win.winfo_id()),
+                                            ctypes.c_void_p(-1), 0, 0, 0, 0, 0x13)    # (-1: topmost, a 64-bit handle)
             pd = data.get('path')
             moving = bool(pd and pd.get('anim'))
             key = repr(pd) + (str(now) if moving else '')
@@ -1084,8 +1106,8 @@ def preview(frame_path, panels, out_path, path=None):
     now = time.time()
     panels = stamp(panels, Tracker(), now)
     # panels are separate translucent windows live; here each is drawn on a layer and blended
-    for name, box in PANELS.items():
-        x, y, bw, bh = ov._box(box)
+    for name in PANELS:
+        x, y, bw, bh = ov._box(panel_box(name))
         if not panels.get(name):
             continue
         layer = tk.Canvas(root, width=bw, height=bh, bg=KEY, highlightthickness=0)
@@ -1104,10 +1126,10 @@ def preview(frame_path, panels, out_path, path=None):
                                 root.winfo_rootx() + img.width, root.winfo_rooty() + img.height))
     # blend the panels with the frame at the live window opacity
     base = img.copy()
-    for name, box in PANELS.items():
+    for name in PANELS:
         if not panels.get(name):
             continue
-        x, y, bw, bh = ov._box(box)
+        x, y, bw, bh = ov._box(panel_box(name))
         crop = shot.crop((x, y, x + bw, y + bh))
         under = base.crop((x, y, x + bw, y + bh))
         mask = Image.eval(crop.convert('L'), lambda v: 255)
@@ -1122,8 +1144,8 @@ def preview(frame_path, panels, out_path, path=None):
         # the ring and label (drawn straight on the frame canvas): copied from the grab where they differ
         from PIL import ImageChops
         diff = ImageChops.difference(shot, img).convert('L').point(lambda v: 255 if v > 8 else 0)
-        for name, box in PANELS.items():
-            x, y, bw, bh = ov._box(box)
+        for name in PANELS:
+            x, y, bw, bh = ov._box(panel_box(name))
             diff.paste(0, (x, y, x + bw, y + bh))
         base.paste(shot, (0, 0), diff)
     base.save(out_path)

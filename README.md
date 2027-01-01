@@ -125,7 +125,7 @@ client; `--lang zh` or `--lang en` sets the language when it is not read from th
 
 An API key is asked for once. `--effort
 low|medium|high` sets how much the model reasons; `--games 3`, `--no-screenshots` are optional. **F7**
-pauses, **F8** stops all input. Each game is saved in `runs/` with every prompt, answer and screenshot.
+switches who plays at any time - you, with the AI advising on screen, or the AI - and **F8** turns everything off. Each game is saved in `runs/` with every prompt, answer and screenshot.
 
 ## License
 

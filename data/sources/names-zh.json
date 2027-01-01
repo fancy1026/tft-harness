@@ -12,7 +12,7 @@
   "圣光虚空之杖": "Radiant Void Staff",
   "手套": "Mittens",
   "泰坦九头蛇": "Titanic Hydra",
-  "圣光冕卫": "Prismatic Crownguard",
+  "圣光冕卫": "Radiant Crownguard",
   "中娅悖论之钟": "Zhonya's Paradox",
   "石像鬼盘核": "Gargoyle Stoneplate",
   "圣光振奋盔甲": "Radiant Spirit Visage",
@@ -2032,7 +2032,26 @@
   "歡欣護符": "Joyous Charm",
   "欢欣护符": "Joyous Charm",
   "索娜的手工餅乾": "Sona's Homemade Cookies",
-  "索娜的手工饼乾": "Sona's Homemade Cookies"
+  "索娜的手工饼乾": "Sona's Homemade Cookies",
+  "光明版冕卫": "Radiant Crownguard",
+  "超级变形重组器": "Supercombobulator",
+  "100%的风头归我": "100% Chance of Slay",
+  "护甲和魔抗补剂": "Armor and Magic Resist Booster",
+  "聖光皇冠守衛": "Radiant Crownguard",
+  "圣光皇冠守卫": "Radiant Crownguard",
+  "超級重整裝置": "Supercombobulator",
+  "超级重整装置": "Supercombobulator",
+  "驚豔全場 機率百分百": "100% Chance of Slay",
+  "惊艳全场 机率百分百": "100% Chance of Slay",
+  "炫音返场": "Encore",
+  "造星者": "Hitmaker",
+  "联名": "Collab",
+  "极光": "Aurora",
+  "斯秘奇": "Smeech",
+  "回收装置": "Salvager",
+  "造星者徽章": "Hitmaker Emblem",
+  "雄心之钢": "Heartsteel",
+  "无效节拍": "Illbeats"
  },
  "shown": {
   "The Golden Egg": "金蛋",
@@ -2735,6 +2754,9 @@
   "Small Encore": "小型安可应援",
   "Large SHREDDED Celery": "大型芹菜碎粒",
   "Joyous Charm": "喜悦护符",
-  "Sona's Homemade Cookies": "娑娜的手工饼干"
+  "Sona's Homemade Cookies": "娑娜的手工饼干",
+  "Radiant Crownguard": "光明版冕卫",
+  "Supercombobulator": "超级变形重组器",
+  "100% Chance of Slay": "100%的风头归我"
  }
 }

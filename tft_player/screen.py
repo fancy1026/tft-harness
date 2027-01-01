@@ -22,7 +22,8 @@ import cv2
 import numpy as np
 
 from tft_player.catalog import CATALOG
-from tft_player.lang import CJK, match_zh, to_en
+from tft_player.economy import offers
+from tft_player.lang import CJK, match_zh, plain_numerals, to_en
 from tft_player.meta import META
 
 # ---- regions in 1080p pixels -------------------------------------------------
@@ -31,6 +32,7 @@ TIMER = [(1125, 4, 1175, 32), (1070, 4, 1120, 32)]
 LEVEL = (345, 880, 420, 910)
 XP = (465, 882, 530, 908)
 GOLD = (1015, 882, 1080, 912)
+XP_COST = (372, 961, 412, 991)          # the gold cost on the Buy XP button
 REROLL_COST = (372, 1036, 412, 1066)    # the gold cost on the Reroll button: 0 while free rerolls last
 REROLL_FREE = (456, 1006, 494, 1040)    # the count badge on the Reroll button (free rerolls left)
 SHOP_X0, SHOP_STEP = 555, 201.5
@@ -39,6 +41,8 @@ BOARD_COUNT = (880, 210, 1150, 315)                  # big "6/7" watermark shown
 BOARD_COUNT_WIDE = (800, 210, 1230, 315)             # its two-digit form ("10/10" spans x 827-1198)
 AUGMENT_POSITIONS = ['left card', 'middle card', 'right card']     # the augment picker, by position only
 AUGMENT_NAMES = [(415, 526, 700, 560), (815, 526, 1105, 560), (1220, 526, 1510, 560)]
+AUGMENT_REROLL_X = (531, 960, 1390)     # the reroll buttons under the augment cards, centres
+AUGMENT_REROLL_BADGE = [(x + 10, 864, x + 34, 892) for x in AUGMENT_REROLL_X]
 HP_DIGITS_X = (1778, 1838)      # the digits inside our (big) HP box
 
 
@@ -56,27 +60,30 @@ LEVEL_TEXT = re.compile(r'l\w{0,2}\W*(\d{1,2})|(\d{1,2})\s*级', re.I)
 
 
 def level_number(text):
-    """The level a level-label OCR text shows (1-10), or None."""
+    """The level a level-label OCR text shows (1-11), or None."""
     m = LEVEL_TEXT.search(text or '')
     n = int(m.group(1) or m.group(2)) if m else None
-    return n if n and 1 <= n <= 10 else None
+    return n if n and 1 <= n <= 11 else None        # 11: Gu Feng's Scroll of the Beast
 
 
 def set_hud_dx(dx):
     """Shift every bottom-HUD box (screen.py) and the shop's click points (board.py) to HUD_DX = dx."""
-    global HUD_DX, LEVEL, XP, GOLD, REROLL_COST, REROLL_FREE, SHOP_X0
+    global HUD_DX, LEVEL, XP, GOLD, XP_COST, REROLL_COST, REROLL_FREE, SHOP_X0
     from tft_player import board as B
     if not _HUD_BASE:
-        _HUD_BASE.update(LEVEL=LEVEL, XP=XP, GOLD=GOLD, REROLL_COST=REROLL_COST, REROLL_FREE=REROLL_FREE,
+        _HUD_BASE.update(LEVEL=LEVEL, XP=XP, GOLD=GOLD, XP_COST=XP_COST, REROLL_COST=REROLL_COST, REROLL_FREE=REROLL_FREE,
                          SHOP_X0=SHOP_X0, STREAK_NUM=ScreenReader.STREAK_NUM, STREAK_ICON=ScreenReader.STREAK_ICON,
-                         ODDS_BOX=ScreenReader.ODDS_BOX, SHOP_CLICK=list(B.SHOP_CLICK))
+                         ODDS_BOX=ScreenReader.ODDS_BOX, SHOP_CLICK=list(B.SHOP_CLICK), SHOP_LOCK=B.SHOP_LOCK,
+                         LOCK_BOX=B.LOCK_BOX)
     sh = lambda b: (b[0] + dx, b[1], b[2] + dx, b[3])
     LEVEL, XP, GOLD = sh(_HUD_BASE['LEVEL']), sh(_HUD_BASE['XP']), sh(_HUD_BASE['GOLD'])
+    XP_COST = sh(_HUD_BASE['XP_COST'])
     REROLL_COST, REROLL_FREE = sh(_HUD_BASE['REROLL_COST']), sh(_HUD_BASE['REROLL_FREE'])
     SHOP_X0 = _HUD_BASE['SHOP_X0'] + dx
     ScreenReader.STREAK_NUM, ScreenReader.STREAK_ICON = sh(_HUD_BASE['STREAK_NUM']), sh(_HUD_BASE['STREAK_ICON'])
     ScreenReader.ODDS_BOX = sh(_HUD_BASE['ODDS_BOX'])
     B.SHOP_CLICK = [(x + dx, y) for x, y in _HUD_BASE['SHOP_CLICK']]
+    B.SHOP_LOCK, B.LOCK_BOX = (_HUD_BASE['SHOP_LOCK'][0] + dx, _HUD_BASE['SHOP_LOCK'][1]), sh(_HUD_BASE['LOCK_BOX'])
     HUD_DX = dx
 
 
@@ -120,6 +127,17 @@ def shop_name_box(i):
     return (x0 + 2, 1043, x0 + 160, 1072)
 
 
+def shop_price_box(i):
+    x0 = SHOP_X0 + SHOP_STEP * i
+    return (x0 + 163, 1043, x0 + 196, 1072)      # between the coin's edge (159.7) and a "12" (164.8): read clean, kept in the memo
+
+
+def shop_price(raw):
+    """The number in a card's price field (OCR's letter O is a zero; the coin's edge can read as a dot), or None."""
+    m = re.fullmatch(r'\W*(\d{1,2})', (raw or '').strip().upper().replace('O', '0'))
+    return int(m[1]) if m else None
+
+
 @dataclass(frozen=True)
 class ShopCard:
     name: str
@@ -133,6 +151,7 @@ class Screen:
     stage: str | None = None          # "3-2"
     timer: int | None = None
     level: int | None = None
+    level_read: bool = True           # False: the level number is covered, `level` comes from the XP bar or the last read
     xp: tuple[int, int] | None = None
     gold: int | None = None
     hp: int | None = None
@@ -144,6 +163,10 @@ class Screen:
     items: list | None = None          # item bench, filled by the player in planning
     board_count: int | None = None     # team slots used, from the game's own "n/m" watermark
     team_size: int | None = None       # its m, once two reads agree (the level unless something adds slots)
+    offers: dict = field(default_factory=dict)      # {slot: economy.Offer}: champion cards not at one copy's price
+    xp_cost: int | None = None         # the price on the Buy XP button
+    reroll_off: bool = False           # the Reroll button is greyed out although the gold pays a roll
+    shop_off: bool = False             # the whole shop bar is gone in planning (Player.shop_gone)
     free_rolls: int | None = None      # free rerolls left (Reroll button at 0 gold, its badge); 0 = rolls cost gold
     ms: float = 0.0
 
@@ -183,6 +206,10 @@ def read_board_count(text, level, wide=False):
         m = re.fullmatch(rf'(\d{{1,2}}?)[/7]?{size}', t)
         if m and 0 <= int(m.group(1)) <= size + 2:
             return int(m.group(1)), size
+    for size in range(level, level + 2):         # the slash as a "1": "213" at 2/3, "414" at 4/4
+        m = re.fullmatch(rf'(\d{{1,2}}?)1{size}', t)
+        if m and 0 <= int(m.group(1)) <= size + 2:
+            return int(m.group(1)), size
     return None
 
 
@@ -192,24 +219,55 @@ def parse_board_count(text, level):
     return got[0] if got else None
 
 
-def match_name(text, names, cutoff=0.75):
+def letter_errors(a, b):
+    """The fewest letters to change, drop or add to turn one text into the other."""
+    row = list(range(len(b) + 1))
+    for i, x in enumerate(a, 1):
+        last, row[0] = row[0], i
+        for j, y in enumerate(b, 1):
+            last, row[j] = row[j], min(row[j] + 1, row[j - 1] + 1, last + (x != y))
+    return row[-1]
+
+
+def misread(t, key):
+    """`t` can be a misread of the name `key`: at most one letter in six is wrong (a short name: one letter), and no "+"
+    was read that the name lacks. Anything further away is another name, one our lists do not have ("Supercombobulator"
+    was taken for "Recombobulator", with its card text)."""
+    return t.count('+') <= key.count('+') and letter_errors(t, key) <= max(1, max(len(t), len(key)) // 6)
+
+
+def match_name(text, names, cutoff=0.75, boxed=False):
+    text = plain_numerals(text)
     t = re.sub(r"[^a-z'+]", '', text.lower())       # keep '+': "Trade Sector" != "Trade Sector+"
     if len(t) < 2:
         # a Chinese client's name that lang.to_en could not name exactly: the closest of these names in Chinese
-        return match_zh(text, names) if CJK.search(text or '') else None
+        return match_zh(text, names) if CJK.search(text) else None
     keys = {}
     for n in names:
-        keys.setdefault(re.sub(r"[^a-z'+]", '', n.lower()), n)
+        keys.setdefault(re.sub(r"[^a-z'+]", '', n.lower()), []).append(n)
+    # names with the same letters are told apart by their digits ("3/4 Time", "4/4 Time"), then by their capitals
+    # ("Tons of Stats!", "TONS of Stats!")
+    digits = lambda s: re.sub(r'\D', '', s)
+    named = lambda key: min(keys[key], key=lambda n: (letter_errors(digits(n), digits(text)),
+                                                     letter_errors(n, text)))
     if t in keys:
-        return keys[t]
-    hit = difflib.get_close_matches(t, keys, n=1, cutoff=cutoff)
-    return keys[hit[0]] if hit else None
+        return named(t)
+    short = lambda n: re.sub(r"[^a-z'+]", '', re.sub(r'\s*\(.*$', '', n.lower()))      # "Akali (K/DA)" is shown as "Akali"
+    for hit in difflib.get_close_matches(t, keys, n=3, cutoff=cutoff):
+        if misread(t, hit) or misread(t, short(keys[hit][0])):
+            return named(hit)
+    # a long title is cut off at the end of its box ("Tibbers! I Can't See the"): the one name that starts with it.
+    # boxed: the box is known to cut names (the trait panel: "One Monster" of One Monster Band): 8 letters do, ending with
+    # a whole word of the name
+    words = lambda n: {re.sub(r"[^a-z'+]", '', n.lower()[:m.start()]) for m in re.finditer(r'\s', n)}
+    cut = [key for key in keys if key.startswith(t) and (len(t) >= 12 or boxed and len(t) >= 8 and t in words(keys[key][0]))]
+    return named(cut[0]) if len(cut) == 1 else None
 
 
 MEMO_FILE = Path(__file__).resolve().parent.parent / 'data' / 'ocr_memo.npz'
 
 
-def same_pixels(a, b):
+def same_pixels(a, b, steps=40):
     """Two crops of one box show the same thing: under 0.4% of the pixels differ by more than 40 steps - or by more
     than a third of the crops' brightness range, when that is lower. Text dimmed by a panel over it changes too few
     pixels by 40: TFT 16.21's level sits under our overlay's EXECUTION panel (crop mean 26, max 54), "Lvl. 2" against
@@ -219,7 +277,7 @@ def same_pixels(a, b):
         return False
     a16, b16 = a.astype(np.int16), b.astype(np.int16)
     rng = int(max(a16.max(), b16.max())) - int(min(a16.min(), b16.min()))
-    thr = min(40, max(8, rng // 3))
+    thr = min(steps, max(8, rng // 3))
     return (np.abs(a16 - b16).max(axis=2) > thr).mean() < 0.004
 
 
@@ -270,8 +328,9 @@ class OcrMemo:
 
     # only fixed HUD text repeats pixel-for-pixel; crops over the moving board or
     # art (board counter, panel names, picker titles) never hit and just bloat it
-    KEEP = ('level', 'xp', 'gold', 'stage', 'timer', 'stage1', 'timer1', 'hp', 'hpbox',
-            'shop0', 'shop1', 'shop2', 'shop3', 'shop4', 'rrcost', 'rrbadge')
+    KEEP = ('level', 'xp', 'xpw', 'gold', 'stage', 'timer', 'stage1', 'timer1', 'hp', 'hpbox',
+            'shop0', 'shop1', 'shop2', 'shop3', 'shop4', 'rrcost', 'rrbadge', 'xpcost', 'price0', 'price1', 'price2',
+            'price3', 'price4')
     CAP = 400
     # fields whose empty read is not kept: the level's absence closes the HUD (shop_visible), and TFT 16.21's level sits
     # under our overlay's EXECUTION panel - the dimmed "Lvl.5" matched dark crops kept as '' (benchmark game
@@ -369,7 +428,10 @@ class ScreenReader:
             fp = crop.astype(np.int16)
             hit = self._cache.get(box)
             # a one-digit change touches only a few % of a crop: compare pixels, not means
-            if hit is not None and same_pixels(hit[0], fp):
+            # the level can sit dimmed under our own panel, 10-25 steps off the panel's colour: at 40 steps its text stayed
+            # after it had gone, the shop seemed open in two carousels and they were not played (live game 1, 2-4, 3-4)
+            steps = 8 if keys and keys[j] == 'level' else 40
+            if hit is not None and same_pixels(hit[0], fp, steps):
                 out.append(hit[1])
                 continue
             # (the level is never taken from the disk memo: its absence closes the HUD, and TFT 16.21 put it under our
@@ -428,15 +490,57 @@ class ScreenReader:
         gold, *names = self._texts(frame, [S(GOLD), *[S(shop_name_box(i)) for i in range(5)]],
                                    ['gold', *[f'shop{i}' for i in range(5)]])
         g = int(gold) if re.fullmatch(r'\d{1,3}', gold) else None
-        return g, self._shop_units(frame, names, S), [n.strip() for n in names]
+        # only names and gold here: a roll-down waits for this read. The traits off the cards come with the full read
+        shop = self._shop_units(frame, names, S, trait_budget=0)
+        return g, shop, ['' if name is None and self._black(frame, S(shop_name_box(i))) else n.strip()
+                         for i, (n, name) in enumerate(zip(names, shop))]
 
-    def _shop_units(self, frame, texts, scale_box):
+    @staticmethod
+    def _black(frame, box):
+        """An empty shop slot's name strip: its middle value is at most 10, a card's 49 or more (210 slots of 15 videos)."""
+        x0, y0, x1, y1 = box
+        return float(np.median(frame[y0:y1, x0:x1].max(axis=2))) < 20
+
+    def shop_bar_absent(self, frame):
+        """The Buy XP and Reroll buttons are not drawn: their place is smooth. Mean brightness step from row to row: 9.2-20.5
+        on 176 recorded frames with the bar (buttons greyed out included), 0.7-0.9 on 41 without it (1-2, a shop turned
+        off). A smooth dark panel there (a choice row, a drag's "Sell for" bar, the end screen: 0.7-1.0 of it near black, the
+        scenery 0.06-0.2) is no missing bar. Not by OCR: the scenery reads as "1" and "C"."""
+        x0, y0, x1, y1 = self._centred(frame, (335 + HUD_DX, 925, 545 + HUD_DX, 1075))
+        c = frame[y0:y1, x0:x1].max(axis=2).astype(np.int16)
+        return bool(c.size) and float(np.abs(np.diff(c, axis=0)).mean()) < 3 and float((c < 55).mean()) < 0.4
+
+    def _xp_texts(self, frame, S, boxes, keys):
+        """The XP text, then the texts of `boxes`. The XP bar's crop can cut a leading digit on some HUDs ("12/20" read
+        "2/20"); 10 px more on the left keeps it, but reads some "4/6" as "416" (two recorded games, 2026-12-31). So the
+        wide crop counts when it reads as n/m, else the narrow one does."""
+        wide, narrow, *rest = self._texts(frame, [S((XP[0] - 10, *XP[1:])), S(XP), *boxes], ['xpw', 'xp', *keys])
+        return [wide if re.fullmatch(r'\d{1,2}/\d{1,2}', wide.replace(' ', '')) else narrow, *rest]
+
+    def read_xp(self, frame):
+        """(gold, level, (xp, needed)) of one frame, each None when not read: what an XP buy changes."""
+        S = lambda b: self._centred(frame, b)
+        xp, level, gold = self._xp_texts(frame, S, [S(LEVEL), S(GOLD)], ['level', 'gold'])
+        m = re.fullmatch(r'(\d{1,2})\D(\d{1,2})', xp.replace(' ', ''))
+        return (int(gold) if re.fullmatch(r'\d{1,3}', gold) else None, level_number(level),
+                (int(m[1]), int(m[2])) if m else None)
+
+    def _shop_units(self, frame, texts, scale_box, trait_budget=1):
+        """trait_budget: how many champions' traits are read off their cards at most (4 OCR rows each) - Set 19 gives
+        traits per game. All unknown cards of a new shop at once held the game loop for 6 s on average, 15 s at most (124
+        times in 14 recorded games on a loaded PC); one card a read, the least looked at first, spreads it over the frames."""
         names = [match_name(t, self.unit_names) for t in texts]
+        looks = self.__dict__.setdefault('_shop_trait_looks', {})
+        unknown = sorted({n for n in names if n and n not in self.shop_traits and n not in self.AKALI_FORMS},
+                         key=lambda n: (looks.get(n, 0), names.index(n))) if CATALOG.set == 19 else []
+        sample = set(unknown[:trait_budget])
         cards, boxes = [], []
         for i, name in enumerate(names):
-            if name is None or (name not in self.AKALI_FORMS
-                                and (CATALOG.set != 19 or name in self.shop_traits)):
+            if name is None or (name not in self.AKALI_FORMS and name not in sample):
                 continue
+            if name in sample:
+                sample.discard(name)                 # (a champion on two cards: one of them)
+                looks[name] = looks.get(name, 0) + 1
             x = SHOP_X0 + SHOP_STEP * i
             start = len(boxes)
             boxes.extend(scale_box((x + 32, y - 10, x + 165, y + 10)) for y in (945, 971, 997, 1023))
@@ -522,11 +626,26 @@ class ScreenReader:
             m = re.search(r'\d{1,2}', timer)
             scr.timer = int(m.group()) if m else None
 
+        if scr.level is None and scr.round and not (scr.round[0] >= 2 and scr.round[1] == 4):      # (a carousel has no HUD)
+            # the level can be covered (our own panel, a tooltip) while the HUD is up: the XP bar and the gold beside it
+            # say so. The level is then the last one read, or the one whose XP need the bar shows
+            xp, gold = self._xp_texts(frame, S, [S(GOLD)], ['gold'])
+            m = re.fullmatch(r'(\d{1,2})/(\d{1,2})', xp.replace(' ', ''))
+            if m and int(m.group(1)) < int(m.group(2)) and re.fullmatch(r'\d{1,3}', gold):
+                from tft_player.economy import XP_TO_NEXT
+                fits = [lv for lv, need in XP_TO_NEXT.items() if need == int(m.group(2))]
+                last = getattr(self, '_last_level', None)
+                scr.level = fits[0] if len(fits) == 1 else last if last in fits or not fits else \
+                    min((lv for lv in fits if last and lv > last), default=None)      # (8 and 9 need the same: 7 went to 8)
+                scr.level_read, scr.shop_visible = False, True
+        elif scr.level:
+            self._last_level = scr.level
+
         if scr.shop_visible:
             # HUD open: xp, gold and the five shop names (one batched call at most)
-            xp, gold, *names = self._texts(
-                frame, [S(XP), S(GOLD), *[S(shop_name_box(i)) for i in range(5)]],
-                ['xp', 'gold', *[f'shop{i}' for i in range(5)]])
+            xp, gold, *names = self._xp_texts(
+                frame, S, [S(GOLD), *[S(shop_name_box(i)) for i in range(5)]],
+                ['gold', *[f'shop{i}' for i in range(5)]])
             m = re.fullmatch(r'(\d{1,2})\D(\d{1,2})', xp.replace(' ', ''))
             if m:
                 scr.xp = (int(m.group(1)), int(m.group(2)))
@@ -536,13 +655,25 @@ class ScreenReader:
             # free rerolls (an encounter, Invested++): the Reroll button costs 0 and its badge counts them - the
             # model saw no count and spent them early (run 20261010-235723). A fixed HUD crop: cached, no OCR
             # unless it changes
-            cost, badge = self._texts(frame, [S(REROLL_COST), S(REROLL_FREE)], ['rrcost', 'rrbadge'])
+            cost, badge, xp_cost, *prices = self._texts(
+                frame, [S(REROLL_COST), S(REROLL_FREE), S(XP_COST), *[S(shop_price_box(i)) for i in range(5)]],
+                ['rrcost', 'rrbadge', 'xpcost', *[f'price{i}' for i in range(5)]])
+            scr.xp_cost = int(xp_cost) if re.fullmatch(r'[1-9]', xp_cost.strip()) else None
             cost, badge = cost.strip(), badge.strip().translate(CIRCLED)
             if cost == '0' and badge.isdecimal():
                 scr.free_rolls = int(badge)
             elif re.fullmatch(r'\d', cost) and cost != '0':
                 scr.free_rolls = 0
-            scr.shop_raw = [n.strip() for n in names]
+            if scr.free_rolls or (scr.gold or 0) >= 2:
+                x0, y0, x1, y1 = S(REROLL_COST)       # its number: cream 214, greyed out 88 (22 recorded frames)
+                scr.reroll_off = float(np.percentile(frame[y0:y1, x0:x1].min(axis=2), 98)) < 140
+            # an empty slot is a near-black tile, where the OCR makes up a "_" at times
+            scr.shop_raw = ['' if name is None and self._black(frame, S(shop_name_box(i))) else n.strip()
+                            for i, (n, name) in enumerate(zip(names, scr.shop))]
+            # a champion card at another price than one copy's (a shop of 2-star units): no standing order takes it as a
+            # normal copy - the model orders it by name
+            scr.offers = offers(scr.shop, [shop_price(p) for p in prices],
+                                [getattr(CATALOG.unit(n), 'cost', None) if n else None for n in scr.shop])
             scr.specials = {i: card for i, name in enumerate(scr.shop)
                             if name is None and (card := self.special_card(frame, i)) is not None}
             if scr.level:
@@ -579,23 +710,40 @@ class ScreenReader:
         def S(b):
             return (round(w / 2 + (b[0] - 960) * s), round(b[1] * s),
                     round(w / 2 + (b[2] - 960) * s), round(b[3] * s))
-        got = read_board_count(self._texts(frame, [S(BOARD_COUNT)], ['boardcnt'])[0], level)
+        box, wide = S(BOARD_COUNT), S(BOARD_COUNT_WIDE)
+        for b in (box, wide):
+            self._cache.pop(b, None)         # always read anew (once a second): the faint digits of "5/5" and "6/6" are
+                                             # the same picture to the change test (20261216-013536 3-2 kept 5/5 at 6/6)
+        got = read_board_count(self._texts(frame, [box], ['boardcnt'])[0], level)
+        if got is None:
+            # a full board's count is a faint shadow on the ground ("7/7" read "7M"): the ground's grain smoothed away
+            # and the shadow stretched to full contrast
+            grey = cv2.medianBlur(cv2.cvtColor(np.ascontiguousarray(frame[box[1]:box[3], box[0]:box[2]]),
+                                               cv2.COLOR_RGB2GRAY), 7).astype(np.float32)
+            lo, hi = np.percentile(grey, [2, 98])
+            grey = np.clip((grey - lo) * 255 / max(1.0, hi - lo), 0, 255).astype(np.uint8)
+            res = self._engine.text_rec(self._input(img=[cv2.cvtColor(grey, cv2.COLOR_GRAY2RGB)]))
+            got = read_board_count(res.txts[0], level)
         if got is None or got[1] < level:
-            got = read_board_count(self._texts(frame, [S(BOARD_COUNT_WIDE)], ['boardcntw'])[0], level,
+            got = read_board_count(self._texts(frame, [wide], ['boardcntw'])[0], level,
                                    wide=True) or got
+        if got and got[0] != got[1]:
+            # the game draws a count that is not full in bright blue (too many: red), a full one as a faint shadow: an
+            # uncoloured m with another n is a full board whose n is covered (a swirl, a monster: 8/8 read "2/8", "3/8")
+            m = frame[box[1]:box[3], box[2] - (box[2] - box[0]) // 3:box[2]].astype(np.int16)
+            r, g, b = m[..., 0], m[..., 1], m[..., 2]
+            if (((b > 150) & (b > r + 60)) | ((r > 140) & (r > g + 80) & (r > b + 80))).mean() < 0.05:
+                got = got[1], got[1]
         return got
 
     def shop_cost(self, frame, i):
         """The gold cost printed on shop card i, or None."""
         h, w = frame.shape[:2]
         s = h / 1080
-        x0 = SHOP_X0 + SHOP_STEP * i
-        b = (x0 + 160, 1043, x0 + 196, 1072)
+        b = shop_price_box(i)
         box = (round(w / 2 + (b[0] - 960) * s), round(b[1] * s), round(w / 2 + (b[2] - 960) * s), round(b[3] * s))
         raw, = self._texts(frame, [box], [f'shopcost{i}'])
-        # Resolve the glyph inside the numeric price field, including OCR's letter O for zero.
-        m = re.fullmatch(r'\d{1,2}', (raw or '').strip().upper().replace('O', '0'))
-        return int(m.group()) if m else None
+        return shop_price(raw)
 
     def read_augments(self, frame):
         """The three augment cards' names (known names, None where unreadable). Read once the
@@ -605,6 +753,26 @@ class ScreenReader:
         S = lambda b: (round(w / 2 + (b[0] - 960) * s), round(b[1] * s), round(w / 2 + (b[2] - 960) * s), round(b[3] * s))
         txts = self._texts(frame, [S(b) for b in AUGMENT_NAMES], None)
         return [match_name(t, self.augment_names, cutoff=0.7) for t in txts], txts
+
+    def augment_rerolls(self, frame):
+        """Rerolls left per augment card, off its button: gold-brown while it can be pressed (its number when more than
+        one is left, no number for one), dark blue once spent. None for a button that is neither."""
+        h, w = frame.shape[:2]
+        s = h / 1080
+        S = lambda b: (round(w / 2 + (b[0] - 960) * s), round(b[1] * s), round(w / 2 + (b[2] - 960) * s), round(b[3] * s))
+        out = []
+        for x in AUGMENT_REROLL_X:
+            x0, y0, x1, y1 = S((x - 44, 862, x - 26, 892))       # beside the arrow
+            r, _, b = np.median(frame[y0:y1, x0:x1].reshape(-1, 3).astype(np.int16), axis=0)
+            out.append(1 if r > b + 15 else 0 if b > r + 2 else None)
+        live = [k for k, n in enumerate(out) if n]
+        if live:
+            badges = self._texts(frame, [S(b) for b in (AUGMENT_REROLL_BADGE[k] for k in live)], None)
+            for k, t in zip(live, badges):
+                t = t.strip().translate(CIRCLED)
+                if re.fullmatch(r'[2-9]', t):
+                    out[k] = int(t)
+        return out
 
     def bench_xp_payouts(self, frame, slots):
         """Read the floating white XP payout on compact bench rewards."""
@@ -682,7 +850,7 @@ class ScreenReader:
         fractions = dict(zip(inactive, texts[len(boxes):]))
         out = {}
         for i, (n, count) in enumerate(zip(texts, counts)):
-            t = match_name(n, list(CATALOG.traits), cutoff=0.7)
+            t = match_name(n, list(CATALOG.traits), cutoff=0.7, boxed=True)
             if not t:
                 continue
             if count:
@@ -694,6 +862,8 @@ class ScreenReader:
                     y = self.TRAIT_ROWS[i]
                     frac, = self._texts(frame, [B((112 + dx, y + 12, 185 + dx, y + 27))])
                     frac = frac.lstrip().translate(str.maketrans({'|': '1', 'I': '1', 'l': '1'}))
+                    # "1*/3*" is read "*/3*": the thin 1 is lost, a 2 is read
+                    frac = re.sub(r'^\D+/', '1/', frac)
                 m = re.match(r'(\d{1,2})[^\d/]*/[^\d/]*(\d{1,2})', frac)
                 if m and 0 < int(m[1]) < int(m[2]):
                     out[t] = int(m[1])
@@ -754,9 +924,6 @@ class ScreenReader:
         stars = int((widths >= round(6 * s)).sum()) or None
         return name, (stars if stars and stars <= 3 else None)
 
-    SETTINGS_TITLE = (425, 145, 600, 185)
-
-    SETTINGS_BUTTONS = (700, 898, 1420, 932)          # "EXIT TFT  SURRENDER  RESTORE DEFAULTS"
     SURRENDER_TITLE = (780, 418, 1140, 456)           # "SURRENDER GAME" confirmation dialog
 
     def _centred(self, frame, b):
@@ -764,14 +931,60 @@ class ScreenReader:
         s = h / 1080
         return (round(w / 2 + (b[0] - 960) * s), round(b[1] * s), round(w / 2 + (b[2] - 960) * s), round(b[3] * s))
 
+    def menu_box(self, frame):
+        """The Settings menu's panel, by pixels alone (3 ms): (top, bottom, right edge) in 1080p reference points, or
+        None. It is centred on the screen, with a thin gold line all around. Its size is not fixed: button row at y 810 at 1920x1200 (18.6), 845 at 2560x1600 (19.2), 915 in the old League client."""
+        h, w = frame.shape[:2]
+        s = h / 1080
+        xs = np.round(w / 2 + (np.arange(700, 1221, 8) - 960) * s).astype(int)
+        gold = lambda p: (p[..., 0] > 70) & (p[..., 0] - p[..., 1] >= 12) & (p[..., 1] - p[..., 2] >= 12)
+        rows = np.flatnonzero(gold(frame[:, xs].astype(np.int16)).mean(axis=1) > 0.9)
+        for bottom in rows[(rows > 780 * s) & (rows < 985 * s)][::-1]:
+            top = rows[np.abs(rows + bottom - h) <= 6 * s]
+            if top.size:
+                line = np.flatnonzero(~gold(frame[bottom, w // 2:].astype(np.int16)))
+                right = line[0] if line.size else w - w // 2
+                x = w // 2 + right
+                side = gold(frame[top[0]:bottom, max(0, x - round(5 * s)):x + 1].astype(np.int16)).any(axis=1)
+                if side.mean() > 0.8:                      # (the shop bar's upper line has no such side)
+                    return float(top[0] / s), float(bottom / s), 960 + float(right / s)
+        return None
+
     def settings_open(self, frame):
-        """Is the in-game Settings menu open? Its button row (EXIT TFT / SURRENDER / RESTORE
-        DEFAULTS), or its title. The title alone failed at 16:10: our MODEL THINKING panel
-        covers it (run22: the surrender never saw the menu)."""
-        title, buttons = self._texts(frame, [self._centred(frame, self.SETTINGS_TITLE),
-                                             self._centred(frame, self.SETTINGS_BUTTONS)], ['settingstitle', None])
-        buttons = buttons.upper()
-        return 'SETTING' in title.upper() or 'RESTORE' in buttons or ('EXIT' in buttons and 'SURRENDER' in buttons)
+        """Is the in-game Settings menu open? Looked at about once a second while the shop is hidden: words are read only
+        where the menu's panel stands."""
+        return self.menu_row(frame) is not None
+
+    def menu_row(self, frame):
+        """The Settings menu's button row "EXIT TFT  SURRENDER  RESTORE DEFAULTS" ("LEAVE GAME" for SURRENDER once we are
+        out), read on its line over the panel's lower edge: {'text', 'exit': point, 'surrender': point, 'close': its X} in
+        1080p reference points, or None."""
+        box = self.menu_box(frame)
+        if box is None:
+            return None
+        top, bottom, right = box
+        old = bottom > 930                                 # the League client's larger menu
+        y = round(bottom - (50 if old else 34))
+        text, = self._texts(frame, [self._centred(frame, (700, y - 17, 1420, y + 17))], None)
+        t = re.sub(r'[^A-Z]', '', text.upper())
+        # (two of its words: "restore" alone is also in the game's tooltips)
+        if sum(k in t for k in ('EXIT', 'SURRENDER', 'LEAVE', 'RESTORE', 'DEFAULT')) < 2:
+            return None
+        return {'text': t, 'exit': (756 if old else 820, y), 'surrender': (956, y),
+                'close': (1476, 163) if old else (round(right - 35), round(top + 32))}
+
+    EXIT_NOW = (880, 487, 1040, 523)                  # the button under "YOU FINISHED nTH PLACE"
+
+    def exit_now(self, frame):
+        """The elimination screen's EXIT NOW button: its 1080p reference point, or None."""
+        txt, = self._texts(frame, [self._centred(frame, self.EXIT_NOW)], None)
+        x0, y0, x1, y1 = self.EXIT_NOW
+        return ((x0 + x1) // 2, (y0 + y1) // 2) if 'EXITNOW' in re.sub(r'[^A-Z]', '', txt.upper()) else None
+
+    def hud_fits(self, frame):
+        """The bottom HUD stands where HUD_DX says: the XP bar and the gold read there."""
+        gold, _, xp = self.read_xp(frame)
+        return gold is not None and xp is not None
 
     def surrender_dialog(self, frame):
         """Is the 'SURRENDER GAME' confirmation open?"""
@@ -792,6 +1005,8 @@ class ScreenReader:
         lines = sorted((y, t.strip()) for x, y, _, t in self._detect(crop, 'encounter')
                        if abs(x - mid) < crop.shape[1] * 0.2 and t.strip())
         text = ' '.join(t for _, t in lines)
+        if CJK.search(text):                      # Chinese: no spaces between words, its own full stop
+            return text if len(CJK.findall(text)) >= 6 and re.search(r'[。.]$', text) else None
         return text if len(text.split()) >= 4 and text.endswith('.') else None
 
     def find_text(self, frame, width=1280):
@@ -966,7 +1181,7 @@ class ScreenReader:
             names = set(COMPONENTS) | set(RECIPES)
             for item in load().items:
                 name = item_name(item['name'])
-                if len(name) > 2 and '_' not in name and not name.startswith('@') and name not in CATALOG.traits:
+                if len(name) > 2 and '_' not in name and not name.startswith('@'):
                     names.add(name)
             from tft_player.items import RADIANT_ICONS
             names |= set(RADIANT_ICONS)              # every current-set Radiant, including shared-art consumables
@@ -985,6 +1200,15 @@ class ScreenReader:
             number = re.search(r'(\d+)\s*[.!]?$', text)
             return family.get(number[1]) if number else None
         return name
+
+    def _item_text_below(self, frame, slot_xy, name):
+        """The item's own words stand under its title: an item and a trait can share a name (Encore)."""
+        from tft_player.items import item_desc
+        s, (x, y) = frame.shape[0] / 1080, slot_xy
+        crop = frame[max(0, round((y + 4) * s)):round((y + 170) * s), round((x + 22) * s):round((x + 520) * s)]
+        words = lambda text: set(re.findall(r'[a-z]{4,}', text.lower())) - {name.lower()}
+        seen = words(' '.join(r[3] for r in self._detect(crop, 'itemtext')))
+        return len(seen & words(item_desc(name))) >= 2
 
     def item_tooltip(self, frame, slot_xy, before=None, title_only=False):
         """The name in the tooltip shown while an item-bench slot is hovered, or None.
@@ -1013,6 +1237,10 @@ class ScreenReader:
         t = self._texts(frame, [line], None)[0] or ''
         self.tooltip_text = t.strip()            # what the title line says, also when no name matches
         name = self.item_title_name(t)
+        from tft_player.items import RECIPES
+        # (the completed Ionic Spark is named as before: its text would cost a detection of seconds before every give)
+        if name in CATALOG.traits and name not in RECIPES and not self._item_text_below(frame, slot_xy, name):
+            name = None                          # the trait of that name: its panel row stands beside the item bench
         if name:
             uses = re.search(r'\((\d+)\s*uses?', t)
             if uses and ('Remover' in name or 'Reforger' in name):

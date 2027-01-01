@@ -24,17 +24,20 @@ import cv2
 import numpy as np
 
 from tft_player import board as B
+from tft_player import economy
 from tft_player.brain import Action, Brain
 from tft_player.coach import Coach, local_augment, set_stage
 from tft_player.loot import BeamOrbs, LootRunner, find_beams, find_orbs, find_tactician
 from tft_player.carousel import (CarouselChaser, OwnTracker, find_bars,
                                  find_carousel_items, gate_ring, release_timer)
-from tft_player.items import (COMPONENTS, BY_PAIR, N_SLOTS, ItemTracker, fitting, read_item_bench, read_panel_items,
+from tft_player.items import (COMPONENTS, MAKES, N_SLOTS, ItemTracker, fitting, read_item_bench, read_panel_items,
                               is_remover, is_reusable, same_slot_item, slot_point, tooltip_only, uses_left)
 from tft_player.screen import ScreenReader
 from tft_player.state import BFF
 from tft_player.live import LiveView
 from tft_player.catalog import CATALOG
+from tft_player.progress import Progress
+from tft_player.trait_controls import TraitControls
 from tft_player.state import Owned, Roster, UNPLACED_BOARD
 
 
@@ -61,6 +64,7 @@ FIGHT_BARS_Y = (120, 870)
 # (or bench one), loot, reads and checks wait (the user, 2026-10-10: run 064944 moved units with 1-3 s left)
 FIELD_FIRST_S = 6
 RUNS = Path(__file__).resolve().parent.parent / 'runs'
+from tft_player.game import coach_mode  # noqa: E402
 REPLAY = bool(os.environ.get('TFT_REPLAY'))
 CODE_VERSION = None      # code_version() when the harness was loaded (tools/play_match.load_harness)
 
@@ -126,6 +130,25 @@ def test_mode():
     return not REPLAY and os.environ.get('TFT_TEST_MODE') == '1'
 
 
+def slot_empty(frame, i):
+    """Shop slot i holds no card: where the champion's picture was, the frame is flat (standard deviation 4; 30-61 with
+    a picture, 2560x1600, 2027-01-01)."""
+    h, w = frame.shape[:2]
+    s = h / 1080
+    x = w / 2 + (582.7 + 201.7 * i - 960) * s
+    return float(frame[int(945 * s):int(985 * s):2, int(x - 67 * s):int(x + 67 * s):2].mean(2).std()) < 9
+
+
+def panel_dead(frame):
+    """The open unit panel shows a unit without health: no green at the left end of its health bar (0 of 128 px; 64 or
+    more on the 40 living units checked, 2027-01-01)."""
+    h, w = frame.shape[:2]
+    s = h / 1080
+    p = frame[int(380 * s):int(396 * s), w - int(236 * s):w - int(228 * s)].astype(np.int16)
+    r, g, b = p[..., 0], p[..., 1], p[..., 2]
+    return float(((g > 110) & (g - r > 50) & (g - b > 40)).mean()) < 0.1
+
+
 def shots_on():
     """Screenshots go into the game's folder (round starts, fights, failed actions, model-call evidence);
     off with --no-screenshots - the log and the model conversation are kept either way."""
@@ -169,7 +192,8 @@ class Watcher(threading.Thread):
                     self.orbs, self.orbs_at = orbs, time.time()
             except Exception:
                 pass
-            time.sleep(0.08)                     # ~10 looks a second: the tactician walks, it does not jump
+            time.sleep(0.08 if self.want_orbs else 0.2)      # ~10 looks a second while looting, else ~4: the tactician
+                                                             # walks, and nothing chases it then
 
 
 def planner_fixed_comp():
@@ -363,6 +387,9 @@ def fight_crowded(bars, point):
             and math.hypot(b[0] - point[0], b[1] + FIGHT_BODY - point[1]) < FIGHT_CLEAR]
 
 
+ITEM_HOLD = 0.12     # an item drag rests this long before the press and before the release (GameInput.drag)
+
+
 class Player:
     fight_goal = None                    # (a Player built without __init__ in a test has none set)
 
@@ -378,17 +405,23 @@ class Player:
         self.exit_tried = 0.0
         self.reconciled_stage = None     # stage whose board/bench the roster has checked against the screen
         self.round_plan = None           # the model's plan for this planning phase (planner.RoundPlan)
+        self.controls = TraitControls(self)      # traits with a control of their own on the screen (trait_controls.py)
+        self.progress = Progress(self)           # the unlock cards, as the game draws them (progress.py)
         self.announced = set()           # unit ids already reported to the model as new
         self.item_names, self.item_tries = {}, {}    # item-bench icon signature -> name read from its tooltip
         self.augments_taken = []         # names, in the order picked
         from tft_player import comp_rules as _cr
         _cr.HELD_AUGMENTS = self.augments_taken          # the same list: the comp rules read the augments held
+        economy.reset()
         self.encounter = None            # this game's encounter, as the 1-1 banner says it
         self._enc_busy = False
         self.plan_pending = False        # a plan call is in flight
         self.plan_calls = 0              # plan calls this round (first + updates)
         self.carry_note = ''             # what last round's plan left undone, for the model
         self.plan_asked = None           # stage the plan was requested for
+        self.answer_lock = threading.RLock()     # an answer is installed, or dropped by a handover: never both
+        self.answers_void = 0            # plan questions up to this number were asked before a person had the game
+        self.turn_seen = 0               # F7 presses dealt with (hand_over)
         self.next_plan = None            # (stage made at, plan): the model's next_round, run when the next planning opens
         self.next_plan_names = {}
         self.carousel_stage = None
@@ -454,6 +487,7 @@ class Player:
         self.surveys = {}                # stage -> surveys done (pilot mode)
         self.need_survey = None          # a reason to read every unit off the screen (pilot mode)
         self._trait_bad = 0
+        self._trait_done = None          # the board (trait_board_sig) whose panel was read to an end
         self._trait_left = ()            # trait differences a survey did not explain (emblems)
         self.checked_stage = None        # the stage whose board was checked against the screen
         self.surveyed_at8 = False
@@ -477,7 +511,8 @@ class Player:
         self.choice = None               # an open choice screen: {'asked', 'pick', 'cards', 'seen'}
         self.augment_clicked = 0.0
         self.augment_default = ('pick', 0)
-        self.reroll_stage, self.rerolled = None, set()
+        self.reroll_stage, self.rerolled = None, Counter()
+        self.aug_left = None             # rerolls left per augment card, off its button (screen.augment_rerolls)
         self.augment_note = None         # why the next augment question comes (the last answer could not run)
         self.aug_wait, self.aug_reasks = 0, 0    # coach.finished when the hand was asked; re-asks of the hand
         self.loot = LootRunner()
@@ -680,7 +715,7 @@ class Player:
             return act
         if not scr.shop_visible or not scr.stage or scr.augments:
             return None
-        act = self.auto_action(scr)
+        act = self.auto_action(scr) or self.controls.due(scr, False)
         if act:
             return act
         if rp is None:
@@ -780,7 +815,8 @@ class Player:
         if k < len(buys) and scr.shop_visible and scr.gold is not None:
             af['bought'] = k + 1
             name = buys[k]
-            slot = next((i for i, n in enumerate(scr.shop) if n == name and i not in af.setdefault('slots', set())), None)
+            slot = next((i for i, n in enumerate(scr.shop) if n == name and i not in scr.offers
+                         and i not in af.setdefault('slots', set())), None)
             info = CATALOG.unit(name)
             why = ('not in the shop' if slot is None else f'{info.cost}g, gold {scr.gold}' if info.cost > scr.gold
                    else 'no bench slot' if not self.roster.free_bench() and len(self.roster.copies(name, 1)) < 2
@@ -1074,13 +1110,14 @@ class Player:
             return None
         per = getattr(scr, 'xp_per_buy', None) or 4
         n = -(-(xp[1] - xp[0]) // per)
-        if n <= 0 or per * n > scr.gold or scr.gold - 4 * n < self.LEVEL_KEEP:
+        cost, keep = economy.NOW.xp_cost, max(self.LEVEL_KEEP, economy.cap_gold())
+        if n <= 0 or per * n > scr.gold or scr.gold - cost * n < keep:
             return None
         tried = self.__dict__.setdefault('executor_levels', set())
         if (scr.stage, scr.level) in tried:
             return None
         tried.add((scr.stage, scr.level))
-        why = f'{4 * n} XP gold of {scr.gold} keeps {scr.gold - 4 * n} - full interest (the owner, x32.3)'
+        why = f'{cost * n} XP gold of {scr.gold} keeps {scr.gold - cost * n} - full interest (the owner, x32.3)'
         self.news_event('comp rule', scr.stage, f'the executor bought level {scr.level + 1} at the phase start: {why}')
         self._executor_level_t = time.time()     # a reply asked before it aims its XP at the level it saw (aim_xp)
         return Action('level', n, f'executor: level {scr.level + 1} - {why}')
@@ -1100,7 +1137,7 @@ class Player:
                 self.auto_tries[key] = self.auto_tries.get(key, 0) + 1
                 return Action('sell', u, f'auto-sell {u}')
         for i, name in enumerate(scr.shop):
-            info = CATALOG.unit(name) if name else None
+            info = CATALOG.unit(name) if name and i not in scr.offers else None      # (an offer: the model's own buy only)
             if info is None or info.cost > scr.gold or self.auto_need(name) <= 0:
                 continue
             if not Player.optional_buy_ok(self, name, scr.gold, Player.team_cap(self, scr),
@@ -1136,7 +1173,7 @@ class Player:
         need = Counter({name0: self.auto_need(name0) - 1})
         out = []
         for j, name in enumerate(scr.shop):
-            info = CATALOG.unit(name) if name else None
+            info = CATALOG.unit(name) if name and j not in scr.offers else None
             if j == first or info is None or info.cost > gold:
                 continue
             if name not in need:
@@ -1929,7 +1966,7 @@ class Player:
             return None
         done = self.__dict__.setdefault('_stage1_bought', set())
         for i, name in enumerate(scr.shop):
-            info = CATALOG.unit(name) if name else None
+            info = CATALOG.unit(name) if name and i not in scr.offers else None
             if not info or (scr.stage, i) in done or info.cost > scr.gold:
                 continue
             if not self.roster.free_bench() and len(self.roster.copies(name, 1)) < 2:
@@ -2116,12 +2153,25 @@ class Player:
     def snap(self, frame, name, full=False, force=False):
         if not (force or shots_on()):
             return
-        from PIL import Image
-        im = Image.fromarray(frame)
-        if full:            # native resolution (evaluation snapshots, debugging misreads)
-            raw = getattr(self.cap, 'raw', None)
-            (Image.fromarray(raw) if raw is not None else im).save(self.log_dir / f'{name}.full.jpg', quality=92)
-        im.resize((960, 540)).save(self.log_dir / f'{name}.jpg', quality=70)
+        # written by a thread of its own: on the game loop the pictures took 78 s of one game's planning time (20261231-150943)
+        raw = getattr(self.cap, 'raw', None) if full else None
+        folder = self.log_dir
+
+        def save():
+            try:
+                from PIL import Image
+                im = Image.fromarray(frame)
+                if full:            # native resolution (evaluation snapshots, debugging misreads)
+                    (Image.fromarray(raw) if raw is not None else im).save(folder / f'{name}.full.jpg', quality=92)
+                im.resize((960, 540)).save(folder / f'{name}.jpg', quality=70)
+            except Exception as e:
+                print(f'SNAP: {name} not saved: {e!r}', flush=True)
+        if REPLAY:
+            return save()
+        if getattr(self, '_snapper', None) is None:
+            from concurrent.futures import ThreadPoolExecutor
+            self._snapper = ThreadPoolExecutor(1, 'snap')
+        self._snapper.submit(save)
 
     def snap_settled(self, frame, scr, board_seen):
         """The round's picture (<stage>-start), in planning once the board has settled: 3 s or more into the round and
@@ -2168,7 +2218,11 @@ class Player:
             # store/choice screen or a panel over it - the search found nothing in 22 tries over games 1-4 and held
             # the planning phase 7-13 s each time (g4 3-3: the buys came at 3 s and 1 s, a Stoneplate missed the fight)
             self._no_level = getattr(self, '_no_level', 0) + 1
-            if self._no_level >= 8:
+            if self._no_level >= 8 and (self.reader.hud_fits(frame) or self.reader.shop_bar_absent(frame)):
+                # the bar stands where the kept offset says and only the level is covered, or there is no bar at all:
+                # nothing to look for (live game 2, 1-2: 14 s of search with the right offset kept)
+                self._no_level = 0
+            elif self._no_level >= 8:
                 self._hud_cal_at, self._no_level = time.time(), 0
                 from tft_player import screen as SC
                 was = SC.HUD_DX
@@ -2179,6 +2233,7 @@ class Player:
                     scr = self.reader.read(frame)
         elif scr.level is not None:
             self._no_level, self._level_seen = 0, frame.shape[:2]
+        self.note_hud(scr)
         self._full_scr = scr
         # HP is only trustworthy with the normal HUD up (pickers, carousel and panels cover it)
         raw = scr.hp if scr.shop_visible else None
@@ -2189,6 +2244,46 @@ class Player:
             self._hp_logged = raw
             self.log(ev='hp_rejected', raw=raw, kept=scr.hp, stage=scr.stage)
         return frame, scr
+
+    XP_COST_S = 0.5                      # seconds a new Buy XP price stands on screen before it counts
+    LEVEL_LOW_S = 3.0                    # seconds the HUD shows a level below the kept one before the HUD's holds
+
+    def note_hud(self, scr):
+        """What each HUD read tells about this game's rules: the Buy XP price, the XP each level needs, and a level kept
+        too high. The kept level (_level_floor) bridges reads the level is missing from; it gives way to the HUD
+        (run 20261213-012802: level 9 kept from 3-7 to the end of the game on a level 7 screen)."""
+        scr.hud_level, scr.xp_per_buy = scr.level, getattr(self, 'xp_per_buy', None)
+        now = time.time()
+        if scr.xp_cost is None or scr.xp_cost == economy.NOW.xp_cost:
+            self._xp_cost_new = None if scr.xp_cost else getattr(self, '_xp_cost_new', None)
+        else:
+            new = getattr(self, '_xp_cost_new', None)
+            if new is None or new[0] != scr.xp_cost:
+                self._xp_cost_new = (scr.xp_cost, now)
+            elif now - new[1] >= self.XP_COST_S:
+                self.log(ev='xp_cost', stage=scr.stage, was=economy.NOW.xp_cost, now=scr.xp_cost)
+                economy.NOW.xp_cost, self._xp_cost_new = scr.xp_cost, None
+        if scr.level is not None and scr.gold is not None:
+            self._hud_last = {'stage': scr.stage, 'gold': scr.gold, 'level': scr.level, 'xp': scr.xp}
+        kept = max(getattr(self, '_level_floor', 1), getattr(self, 'last_level', None) or 1)
+        # (a level read below the kept one teaches no XP need: a 7 misread as 1 would write level 7's need under level 1,
+        # and then pass the check below as a true level 1)
+        # (nor does a level that was not read)
+        if (scr.level or 0) >= kept and scr.level_read and economy.note_xp_need(scr.level, scr.xp):
+            self.log(ev='xp_need', stage=scr.stage, level=scr.level, need=scr.xp[1], table=dict(economy.XP_TO_NEXT))
+        if scr.level is None or not scr.xp:
+            return
+        # (levels 8 and 9 need the same XP: the bar cannot tell a 9 misread as 8 from an 8, the kept level stays)
+        if scr.level >= kept or scr.xp[1] != economy.XP_TO_NEXT.get(scr.level) or scr.xp[1] == economy.XP_TO_NEXT.get(kept):
+            self._level_low = None
+            return
+        low = getattr(self, '_level_low', None)
+        if low is None or low[0] != scr.level:
+            self._level_low = (scr.level, now)
+        elif now - low[1] >= self.LEVEL_LOW_S:
+            self.log(ev='level_corrected', stage=scr.stage, was=kept, now=scr.level, xp=scr.xp)
+            self._level_floor = self.last_level = scr.level
+            self._team_cap_stale = self._level_low = None
 
     def model_call(self, kind, prompt, answer, latency, plan_s=None, at=None, meta=None):
         """plan_s: when the decision (first answer) arrived; latency: the whole reply; at: when it was answered,
@@ -2637,7 +2732,7 @@ class Player:
             g = base['gold']          # in combat: from the gold at combat start (a quick win's +1 is not counted twice)
         else:
             g = scr.gold if scr.gold is not None else getattr(self, '_last_gold_seen', None)
-        if g is None or g >= 50:
+        if g is None or g >= economy.cap_gold():
             return None
         self._last_gold_seen = g
         # the user, 2026-10-16: "24g" and what happens on a win / a loss - not "win -> 25 - lose -> 24 - next 30"
@@ -2763,6 +2858,11 @@ class Player:
         acts_now = getattr(self, 'round_acts', [])
         late = any(ok is None for _, _, ok, _ in acts_now)      # board moves queued in the last second
         queued = []
+        if coach_mode():                                  # what to do now comes first: a choice row, a card on sale
+            pick, ident = self.status_extra.get('choice'), self.status_extra.get('identify')
+            queued += [('wait',) + (tag, text, '') for tag, text in (('PICK', pick), ('LOOK', ident)) if text]
+            f = getattr(self, 'follow', None)
+            queued += [('wait', *self.step_row(k, t), '') for k, t in (f.hints(scr) if f is not None else [])]
         for kind, text in (rp.queued(self.roster) if rp is not None else []):
             tag, words = self.step_row(kind, text)
             queued.append(('wait', tag, words, 'queued for next round' if late and kind == 'move' else ''))
@@ -2987,11 +3087,19 @@ class Player:
         return getattr(self, '_hp', None)
 
     def run(self):
+        """The loop, and no handover to wait for once it is over (an F7 in the lobby must not refuse the lobby's clicks)."""
+        from tft_player import game as G
+        try:
+            return self._run()
+        finally:
+            G.accept_turn(None)
+
+    def _run(self):
         """Play until the stage limit. A failing tick is logged and skipped;
         only F8 / Ctrl-C / the stage limit end the run."""
         import traceback
         from tft_player.game import Paused, Stopped
-        print('player running - F7 to pause / continue, F8 to stop')
+        print('player running - F7 switches who plays (you / the AI), F8 turns everything off')
         self._last_print = ''
         errors = 0
         self._start_tick_watchdog()
@@ -3043,6 +3151,7 @@ class Player:
         return self._tick_body()
 
     def _tick_body(self):
+        self.hand_over()
         last_print = self._last_print
         if True:
             t0 = time.perf_counter()
@@ -3107,11 +3216,11 @@ class Player:
             if check_menu:
                 self._menu_at = time.time()
             from tft_player.game import PAUSED as _PAUSED
-            if check_menu and not _PAUSED.is_set() and self.reader.settings_open(frame):
+            if check_menu and not _PAUSED.is_set() and not coach_mode() and self.reader.settings_open(frame):
                 # the game menu blocks everything; close it with its X button
                 print(f'{scr.stage}: game menu open - closing it')
                 self.log(ev='menu_closed', stage=scr.stage)
-                self.inp.click(SETTINGS_CLOSE)
+                self.inp.click((self.reader.menu_row(frame) or {}).get('close', SETTINGS_CLOSE))
                 time.sleep(0.4)
                 return
             was_planning = self.phase.planning
@@ -3122,6 +3231,7 @@ class Player:
                 scr.hp = self.hp_filter(None, opening=getattr(self, '_hp_open_raw', None))
             from tft_player.game import PAUSED
             paused = PAUSED.is_set()
+            shop_off = self.shop_gone(frame, scr)
             self.roster.in_combat = not self.phase.planning      # merges with a fighting unit wait for the fight's end
             if not REPLAY and scr.shop_visible and not carousel and not scr.augments:
                 self.observe_purchases(frame, scr)
@@ -3133,6 +3243,12 @@ class Player:
                 self._autofill_reads = 0
                 self._autofill_pending = (scr.stage if self.roster.bench()
                                           and self.roster.slots_used() < self.team_cap(scr) else None)
+                # the game fills the board as the planning timer ends, before the countdown (seen on video): recorded before
+                # anything looks at the bench again. A unit bought in the last second lands in the slot that empties (live
+                # test 2027-01-01 2-3: Gragas on Taric's old slot, and Taric's record was renamed Gragas)
+                if not REPLAY:
+                    self._autofill_t0 = time.time()
+                    self.autofill_by_rule(scr)
                 # the fight's result shows as a streak change (or an HP drop): its baseline, for after-fight sells
                 self.fight_base = {'stage': scr.stage, 'streak': self.reader.streak(frame), 'hp': scr.hp, 'gold': scr.gold}
                 if self.round_plan is not None:      # the planning phase's rolls do not run in the fight
@@ -3238,6 +3354,14 @@ class Player:
                                         f'not found for a whole round ({u.missing}): removed from the records')
             if self.paused_tick(frame, scr, paused):
                 return
+            if self.coach_tick(frame, scr):         # F7: the person plays, the model advises
+                return
+            if self.controls.tick(frame, scr):   # a trait's own control (the mixer, the record's flip) is being worked
+                return
+            if self.phase.planning and scr.shop_visible:
+                self.controls.look(frame, scr)
+            if scr.shop_visible:
+                self.progress.look(frame, scr)
             if getattr(self, 'combat_call', None):
                 self.send_combat_call(scr)
             # stage limit: stop once the normal HUD is up (an open augment picker
@@ -3263,7 +3387,10 @@ class Player:
                     self.recover_autofill(frame, scr)
                 if (scr.shop_visible and time.time() - self.round_started > 2.5
                         and any(u.loc == UNPLACED_BOARD for u in self.roster.board())):
-                    self.roster.settle_autofill(B.occupancy(frame, exclude=self.watcher.tac[1])[1])
+                    bench_bars, board_bars = B.occupancy(frame, exclude=self.watcher.tac[1])
+                    self.roster.settle_autofill(board_bars)
+                    if time.time() - self.round_started > 3.5:
+                        self.undo_autofill(board_bars, bench_bars)
                 self.rushing = False              # every early entrant gets its normal identity read
                 t1 = time.perf_counter()
                 act = self.planning_first_action(scr)
@@ -3304,7 +3431,7 @@ class Player:
                 self._car_overlay = False
                 if self.overlay:
                     self.overlay.show(path=None)
-            planning = self.phase.planning and scr.shop_visible
+            planning = self.phase.planning and scr.shop_visible or shop_off
             self.tick += 1
             rp0 = self.round_plan
             self.rushing = bool(planning and not self.pilot and scr.timer is not None and scr.timer <= FIELD_FIRST_S
@@ -3325,8 +3452,16 @@ class Player:
                 if not REPLAY and time.time() - getattr(self, '_notice_at', 0) > 3.0:
                     # the game's own notices ("... Rider was auto assigned! ..."): logged and passed on - data on
                     # what the game does by itself (the Sprykin rider, refused drops)
+                    # read by a thread: on the loop this one line took ~60 s of a game's planning time and said nothing
+                    # in most games (2026-12-31); its answer is taken at the next look, 3 s later
                     self._notice_at = time.time()
-                    said = self.game_message(frame)
+                    if getattr(self, '_noticer', None) is None:
+                        from concurrent.futures import ThreadPoolExecutor
+                        self._noticer, self._notice_job = ThreadPoolExecutor(1, 'notice'), None
+                    job = self._notice_job
+                    said = job.result() if job is not None and job.done() else None
+                    if job is None or job.done():
+                        self._notice_job = self._noticer.submit(self.game_message, frame)
                     if said and said != getattr(self, '_notice_last', None):
                         self.news_event('game_notice', scr.stage, f'the game showed: "{said}"')
                         if re.search(r'exceed the maximum team size', said, re.I):
@@ -3351,13 +3486,14 @@ class Player:
                     if time.time() - getattr(self, '_bench_at', 0) > 0.3:
                         self._bench_at = time.time()
                         self.bench_perception(frame, bench_seen, scr, planning=True)
-                        if self.auto_open_container(scr):
+                        if not shop_off and self.auto_open_container(scr):
                             return              # opened: its choice row is next
-                        if self.probe_bench_object(scr):
+                        if not shop_off and self.probe_bench_object(scr):
                             return              # an object was clicked: read again from the next frame
                     self.star_check(frame, scr, places)
                     before_auto = {u.id for u in self.roster.units if getattr(u, 'auto_placed', False)}
                     self.roster.stage = scr.stage
+                    self._bars_unexplained = (scr.stage, len(board_seen - {u.loc[1:] for u in self.roster.board()}))
                     self.roster.reconcile(bench_seen, board_seen, scr.board_count,
                                           bench_kinds=[o['kind'] for o in self.bench_kinds] if self.bench_kinds else None)
                     self.reconciled_stage = scr.stage
@@ -3418,32 +3554,8 @@ class Player:
                         return                  # the roster was rebuilt from the screen: decide afresh
                     if not self.pilot and not self.rushing and self.board_check(frame, scr, places):
                         return                  # a wrong board record was corrected from the screen
-                detail = read_item_bench(frame, detail=True)
-                items = [d[0] for d in detail]
-                self.item_crops = [d[2] for d in detail]
-                self.item_sigs = [self.item_sig(frame, i) if it else None for i, it in enumerate(items)]
-                # a name read off the tooltip (text) for this very icon beats the picture match
-                texts = [bool(sig) and sig in self.item_names for sig in self.item_sigs]
-                said = getattr(self, 'item_names_model', {})       # the model's labels: below a tooltip read
-                items = [self.item_names.get(sig, said.get(sig, Player.picture_name(self, sig, it))) if sig else it
-                         for it, sig in zip(items, self.item_sigs)]
-                prev = self.prev_items or [None] * len(items)
-                raw_prev, self._raw_items = getattr(self, '_raw_items', None), items
-                if items == raw_prev:            # a stable read: the tracker takes what arrived or was read as text
-                    what = self.item_track.sync(items, texts, time.time(), scr.stage)
-                    if what:
-                        self.log(ev='item_bench', stage=scr.stage, change=what, now=self.item_track.names())
-                tracked = self.item_track.names()
-                if [n is not None for n in tracked] == [n is not None for n in items]:
-                    items = tracked              # same slots filled: the tracked names (text, our own gives) hold
-                # act only on slots read the same twice in a row (a consumable's uses count aside), and never
-                # re-hand an item this round
-                fresh = time.time() - getattr(self, '_gave_at', 0.0) < 2.5     # just after our own give
-                scr.items = [it if (same_slot_item(it, pv) or fresh and it is not None and i < len(tracked)
-                                    and tracked[i] == it) and (i, it) not in self.items_done else None
-                             for i, (it, pv) in enumerate(zip(items, prev))]
-                self.prev_items = items
-                self.bench_items = items
+                    self.watch_hexes(frame, scr)
+                self.read_items(frame, scr)
             elif scr.shop_visible and time.time() - getattr(self, '_bench_at', 0) > 1.0:
                 # combat: containers can arrive now too (rewards); only containers count here -
                 # on an opponent's arena every free tile reads 'unknown'
@@ -3512,6 +3624,35 @@ class Player:
                 return
             self.perform_action(act, scr, frame, t0, t1, t2)
 
+    def read_items(self, frame, scr):
+        """The item bench: every slot's name (text beats pictures), tracked; scr.items = what may be acted on."""
+        detail = read_item_bench(frame, detail=True)
+        items = [d[0] for d in detail]
+        self.item_crops = [d[2] for d in detail]
+        self.item_sigs = [self.item_sig(frame, i) if it else None for i, it in enumerate(items)]
+        # a name read off the tooltip (text) for this very icon beats the picture match
+        texts = [bool(sig) and sig in self.item_names for sig in self.item_sigs]
+        said = getattr(self, 'item_names_model', {})       # the model's labels: below a tooltip read
+        items = [self.item_names.get(sig, said.get(sig, Player.picture_name(self, sig, it))) if sig else it
+                 for it, sig in zip(items, self.item_sigs)]
+        prev = self.prev_items or [None] * len(items)
+        raw_prev, self._raw_items = getattr(self, '_raw_items', None), items
+        if items == raw_prev:            # a stable read: the tracker takes what arrived or was read as text
+            what = self.item_track.sync(items, texts, time.time(), scr.stage)
+            if what:
+                self.log(ev='item_bench', stage=scr.stage, change=what, now=self.item_track.names())
+        tracked = self.item_track.names()
+        if [n is not None for n in tracked] == [n is not None for n in items]:
+            items = tracked              # same slots filled: the tracked names (text, our own gives) hold
+        # act only on slots read the same twice in a row (a consumable's uses count aside), and never
+        # re-hand an item this round
+        fresh = time.time() - getattr(self, '_gave_at', 0.0) < 2.5     # just after our own give
+        scr.items = [it if (same_slot_item(it, pv) or fresh and it is not None and i < len(tracked)
+                            and tracked[i] == it) and (i, it) not in self.items_done else None
+                     for i, (it, pv) in enumerate(zip(items, prev))]
+        self.prev_items = items
+        self.bench_items = items
+
     def perform_action(self, act, scr, frame, t0, t1, t2):
         last_print = self._last_print
         line = f'{scr.stage} t={scr.timer} g={scr.gold}: {act}'
@@ -3578,15 +3719,18 @@ class Player:
                          else ' (landing or merge unconfirmed)')
             self.auto_done.append(note)
         if not ok:
+            if scr.shop_off and getattr(self, '_off_refused', None):
+                self._off_refused[1][act.kind] += 1
             self.brain.failed[(act.kind, str(act.arg))] += 1
             self.input_failed(act, scr, frame)
-        if (ok and self.round_plan is not None and not getattr(act, 'fight', False) and not DATA_MODE
+        if (ok and act.kind != 'control' and self.round_plan is not None and not getattr(act, 'fight', False) and not DATA_MODE
                 and getattr(getattr(self, 'phase', None), 'planning', False) and not getattr(self, '_in_burst', False)):
             self.plan_burst(scr)
         return ok
 
     BURST_STEPS = 30
     BURST_SECONDS = 4.0
+    ROLL_SECONDS = 15.0                       # one roll-down script (a newer plan, the timer or a new round still ends it)
 
     def plan_burst(self, scr):
         """The next steps right after one ran, back to back: a fresh frame and its HUD read (~30-40 ms), the decision,
@@ -3625,7 +3769,7 @@ class Player:
                 ran.append(act.kind)
                 if not self.perform_action(act, s, frame, t0, t1, t2):
                     break
-                if act.kind in ('container', 'link', 'augment'):
+                if act.kind in ('container', 'link', 'augment', 'control'):
                     break                        # what it brings (a choice row, units, items) is read by the tick
         finally:
             self._in_burst = False
@@ -3707,7 +3851,7 @@ class Player:
                 self.drop_carried_moves(scr)       # preserve e177: only explicit carried destinations run
             # the plan's bench sells first, the moment the bench bars are drawn (the owner, 2026-11-08: "just sell at
             # the start of the planning")
-            if rp.sells_pending(self.roster) and self.bench_bars_drawn():
+            if not scr.shop_off and rp.sells_pending(self.roster) and self.bench_bars_drawn():
                 act = rp.sell_step(self.roster, scr)
                 if act:
                     return act
@@ -3776,7 +3920,9 @@ class Player:
                 hexes = list((guide.get('positions') or {}).get(name) or [])
                 row = 0 if u.info and u.info.range > 1 else 3
                 hexes += [(r, c) for r in (row, *[v for v in range(4) if v != row]) for c in range(7)]
-                dst = next((('board', *h) for h in hexes if self.roster.at(('board', *h)) is None), None)
+                held = self.held_hexes()
+                dst = next((('board', *h) for h in hexes if self.roster.at(('board', *h)) is None
+                            and tuple(h) not in held), None)
                 if dst:
                     a = Action('move', (u, dst), f'comp deployment: {u} -> {dst[1:]}')
                     if getattr(self.brain, 'failed', {}).get((a.kind, str(a.arg)), 0) < 2:
@@ -3876,6 +4022,10 @@ class Player:
             self.log(ev='event_sent', stage=scr.stage, what=ev)
             self.request_plan(scr, frame, 'update', ev, interrupt=False)
             rp = self.round_plan
+        if scr.shop_off:
+            return self.shop_off_action(scr)
+        if self.offers_seen(scr, frame):
+            return None                          # nothing is spent before the second look
         # the comp's carry on the board with his items on a stand-in: the Item Remover and his gives come before the
         # phase's other steps, and a handover once started runs to its end (the owner, game 88 4-1, x32.4: "after
         # fielded the brambleback ... the holder of the items (mama beak) should be removed instantly and give to the
@@ -3923,6 +4073,9 @@ class Player:
                                 dependencies=not (getattr(self, 'plan_pending', False) and rp.p.get('_interrupted')))
             if act:
                 return act
+        act = self.controls.due(scr, planning)   # the mixer, the record's side: after the board's own moves and gives
+        if act:
+            return act
         act = self.roll_arrival_sale(scr)
         if act:
             return act
@@ -4004,6 +4157,48 @@ class Player:
         # by local rules - at 4-3 in run26 their swaps undid the model's board
         self.brain.status['plan'] = 'waiting for the model'
         return None
+
+    SHOP_GONE_S = 2.0                    # seconds of planning without the bottom bar before the shop counts as off
+
+    def shop_gone(self, frame, scr):
+        """Planning runs by the round clock while the whole bottom bar (level, XP, gold, shop) is off the screen: an effect
+        turned the shop off (run 20261212-234626, 2-1 to 2-3: no order ran for three rounds, planning was taken from the
+        level label). Sets scr.shop_off, in the fight too, until the bar is back. -> planning without a shop."""
+        if scr.shop_visible or scr.augments:         # (the augment cards hide the bar too)
+            self._shop_off, self._shop_gone_at = False, None
+        elif not getattr(self, '_shop_off', False):
+            looks = (self.phase.planning and scr.stage and scr.timer is not None and not scr.augments and not self.choice
+                     and not is_carousel(scr) and not self.augment_due(scr)
+                     and getattr(self, '_level_seen', None) is not None and not self.pilot
+                     and not DATA_MODE and self.reader.shop_bar_absent(frame))
+            if not looks:
+                self._shop_gone_at = None
+            else:
+                self._shop_gone_at = getattr(self, '_shop_gone_at', None) or time.time()
+                if time.time() - self._shop_gone_at >= self.SHOP_GONE_S:
+                    self._shop_off = True
+                    self.log(ev='shop_off', stage=scr.stage, timer=scr.timer, last=getattr(self, '_hud_last', None))
+        scr.shop_off = bool(getattr(self, '_shop_off', False))
+        scr.hud_last = getattr(self, '_hud_last', None)
+        return scr.shop_off and self.phase.planning and not is_carousel(scr)
+
+    def shop_off_action(self, scr):
+        """With the shop bar off the screen the plan's board moves and item gives run, nothing else. That the game takes them
+        then is not known: two refused moves (or gives) end the moves (gives) of the phase, ~1-2 s each."""
+        rp = self.round_plan
+        no = getattr(self, '_off_refused', None)
+        if no is None or no[0] != scr.stage:
+            no = self._off_refused = (scr.stage, Counter())
+        if rp is None or min(no[1]['move'], no[1]['item']) >= 2:
+            self.brain.status['plan'] = 'the shop bar is off the screen'
+            return None
+        self.inject_gives(rp)
+        act = rp.board_step(self.roster, self.team_cap(scr), scr, moves=no[1]['move'] < 2, gives=no[1]['item'] < 2)
+        if act is not None and act.kind not in ('move', 'item', 'place'):     # (place: a board object's drag)
+            rp.unsent(act)
+            act = None
+        self.brain.status['plan'] = f'shop bar off the screen: {f"ACT {act}" if act else "no move or give to do"}'
+        return act
 
     def pilot_decide(self, scr, planning, frame):
         """Pilot mode: name new units first (a comp unit from a carousel or an orb only
@@ -4198,8 +4393,8 @@ class Player:
         locked = Player.shop_locked(self, frame)
         if locked is None:
             return None
-        dear = [n for n in scr.shop or () if n and CATALOG.unit(n) and self.auto_need(n) > 0
-                and CATALOG.unit(n).cost > scr.gold]
+        dear = [n for i, n in enumerate(scr.shop or ()) if n and i not in scr.offers and CATALOG.unit(n)
+                and self.auto_need(n) > 0 and CATALOG.unit(n).cost > scr.gold]
         if locked or st.get('ours'):
             return None                          # locked already (ours is opened by shop_unlock_action)
         if 2 <= scr.timer <= 5 and dear and st.get('stage') != scr.stage:
@@ -4274,6 +4469,10 @@ class Player:
         previous = max(getattr(self, '_level_floor', 1), getattr(self, 'last_level', None) or 1)
         lvl = max(level or 1, getattr(self, '_level_floor', 1), getattr(self, 'last_level', None) or 1)
         size = getattr(scr, 'team_size', None) if scr is not None else None
+        if size and level and size != getattr(self, '_team_cap_stale', None):
+            # a team size below the level counts only while a held augment's text speaks of the team size: otherwise it
+            # is the old number, or a digit covered by a unit
+            self.team_fixed = size if size < lvl and economy.team_size_changed(self.augments_taken) else None
         if lvl > previous:
             self._team_cap_stale = previous + max(0, getattr(self, 'team_extra', 0))
         if size and level:
@@ -4283,7 +4482,7 @@ class Player:
                 self.team_extra = size - lvl
                 self._team_cap_stale = None
         self._level_floor = self.last_level = lvl
-        cap = max(1, lvl + max(0, getattr(self, 'team_extra', 0)))
+        cap = getattr(self, 'team_fixed', None) or max(1, lvl + max(0, getattr(self, 'team_extra', 0)))
         if scr is not None:
             scr.level = lvl
             scr.team_size = cap
@@ -4367,6 +4566,7 @@ class Player:
         if il:
             out.append(il)
         out += self.item_track.changed_lines(scr.stage)
+        out += self.controls.lines(scr.stage)
         objs = getattr(self, 'bench_objs', {})
         if objs:
             out.append('Bench containers (not units): ' + '; '.join(
@@ -4386,6 +4586,12 @@ class Player:
         if self.encounter:
             out.append(f"This game's encounter (1-1 banner): {self.encounter}")
         out.append('Augments taken: ' + (', '.join(self.augments_taken) or 'none'))
+        # their card text, each state: a quest's condition, a sale or a schedule matters long after the pick, and the
+        # second conversation (from 4-3) never saw the pick
+        from tft_player.coach import held_augments_line
+        hl = held_augments_line(self.augments_taken)
+        if hl:
+            out.append(hl.replace('Augments you hold: ', 'Their card text: ', 1))
         sl = self.slammin_line()
         if sl:
             out.append(sl)
@@ -4644,6 +4850,8 @@ class Player:
         if plan.get('board') is None and carry.get('board'):
             plan['board'] = carry['board']
             plan.setdefault('_requested_moves', {})['board'] = (carry.get('_requested_moves') or {}).get('board', [])
+        if plan.get('objects') is None and carry.get('objects'):
+            plan['objects'] = carry['objects']
         if plan.get('bench') is None and carry.get('bench'):
             plan['bench'] = carry['bench']
             plan.setdefault('_requested_moves', {})['bench'] = (carry.get('_requested_moves') or {}).get('bench', [])
@@ -4662,7 +4870,11 @@ class Player:
             if int(plan.get('level_ups') or 0) <= int(carry['level_ups']) and carry.get('_level_target'):
                 plan['_level_target'] = carry['_level_target']
             plan['level_ups'] = max(int(plan.get('level_ups') or 0), int(carry['level_ups']))
-
+            # ... and the roll that waited for it, when the newer plan sets neither XP nor a roll of its own
+            rolls = ('roll_n', 'fast_rr', 'roll')
+            if not plan.get('_xp_said') and not any(plan.get(k) for k in rolls):
+                plan.update({k: carry[k] for k in (*rolls, 'keep_gold', 'skip_fives')
+                             if carry.get(k) is not None and plan.get(k) is None or k in rolls and carry.get(k)})
     def start_next_plan(self, scr):
         """The model's next_round plan (written last planning phase) runs as this round's plan at
         once, with no model call; the model is asked when it completes (or at its own next_review)."""
@@ -4708,6 +4920,7 @@ class Player:
             self._pending_fallback = self.round_plan
         # written in the monster round: the loot that lands now was not in it - the round is asked about at once (decide)
         self._ask_after_loot = (scr.stage, made) if str(made).endswith('-7') else None
+        self.controls.take(plan, scr.stage)
         self.apply_auto(plan, scr.stage)
         self.plan_rejected(planner.validate(self.round_plan.p, self.roster, self.bench_items, self.round_plan.names), scr.stage)
         self.brain.protected = self.round_plan.protected_ids()
@@ -4749,20 +4962,42 @@ class Player:
             return fresh.gold
         return gold0 if same else None
 
-    def confirm_level_buys(self, scr, landed):
-        """Gold-confirmed XP opens team slots immediately, even before HUD animation."""
-        from tft_player.pilot import XP_TO_NEXT
-        level, xp = getattr(scr, 'level', None), getattr(scr, 'xp', None)
-        if not isinstance(level, int) or not xp or not xp[1]:
-            return
+    def settled_xp(self, scr, n, gold0):
+        """(gold, level, xp) as the HUD shows them once n XP presses are through: two equal reads with the gold of all n
+        paid and the XP bar moved, or, when fewer landed, no change for XP_STILL_S; at most 1.2 s. (Two equal reads
+        alone ended the wait between two presses, which show ~0.13 s apart: 2 buys counted as 1, then 8 XP a buy - run
+        20261213-012802.) The new level shows a frame or two before its own XP need: that need is waited for."""
+        start = (getattr(scr, 'hud_level', None) or scr.level, getattr(scr, 'xp', None))
+        last, since, end = None, time.time(), time.time() + 1.2
+        while time.time() < end:
+            got = self.cap.read()                # (the next frame: its wait is the pace, no sleep)
+            hud = self.reader.read_xp(got[0]) if got else None
+            if hud is None or hud[0] is None:
+                continue
+            if hud != last:
+                last, since = hud, time.time()
+                continue
+            paid = gold0 is None or gold0 - hud[0] >= economy.NOW.xp_cost * n
+            moved = hud[1] is not None and hud[2] is not None and hud[1:] != start
+            mixed = moved and start[1] and hud[1] != start[0] and hud[2][1] != economy.XP_TO_NEXT.get(hud[1])
+            if paid and moved and (not mixed or time.time() - since >= self.XP_STILL_S):
+                break
+            if gold0 is not None and hud[0] < gold0 and time.time() - since >= self.XP_STILL_S:
+                break
+        return last
+
+    XP_STILL_S = 0.4
+
+    def confirm_level_buys(self, scr, landed, hud):
+        """The level and XP after our buys, as the HUD shows them: a new level opens its team slots at once. No level is
+        credited that the HUD does not show."""
+        level, xp = hud[1:]
         self.team_cap(scr)                          # retain any extra slots at the pre-purchase level
+        before = scr.level
+        if not isinstance(level, int) or not xp or not xp[1] or level < before:
+            return                                  # not read: the next tick's read has it
         extra = max(0, getattr(self, 'team_extra', 0))
-        points, need = xp[0] + landed * (getattr(self, 'xp_per_buy', 4) or 4), xp[1]
-        before = level
-        while need and points >= need:
-            points, level = points - need, level + 1
-            need = XP_TO_NEXT.get(level)
-        scr.level, scr.xp = level, (points, need)
+        scr.level, scr.xp = level, xp
         scr.team_size = level + extra
         self._level_floor = max(level, getattr(self, '_level_floor', 1))
         scr.team_size = self.team_cap(scr)
@@ -4771,28 +5006,27 @@ class Player:
         self.log(ev='level_slots_confirmed', stage=scr.stage, before=before, level=level,
                  buys=landed, team_size=scr.team_size, xp=scr.xp)
 
-    def note_xp_per_buy(self, scr, landed):
+    def note_xp_per_buy(self, scr, landed, hud):
         """The XP one buy gives, from our own buys: the HUD's level and XP before and after `landed` buys. An augment
         can change it (the climb's checker, game 25: Level Up! gave 6 a buy while the calculator priced levels at 4,
-        so level 7 looked half again dearer). Kept when two buys in a row agree; the calculator uses it."""
-        from tft_player.pilot import XP_TO_NEXT
-        lv0, xp0 = getattr(scr, 'level', None), getattr(scr, 'xp', None)
+        so level 7 looked half again dearer). Kept when two buys in a row agree; the calculator uses it.
+        hud: the gold, level and XP of one settled read after the buys (settled_xp)."""
+        lv0, xp0 = getattr(scr, 'hud_level', None) or getattr(scr, 'level', None), getattr(scr, 'xp', None)
         if not landed or not isinstance(lv0, int) or not (isinstance(xp0, (tuple, list)) and xp0):
             return
-        got = self.cap.read()
-        after = self.reader.read(got[0]) if got else None
-        lv1, xp1 = getattr(after, 'level', None), getattr(after, 'xp', None)
+        lv1, xp1 = hud[1:]
         if not isinstance(lv1, int) or not (isinstance(xp1, (tuple, list)) and xp1) or lv1 < lv0:
             return
-        total = lambda lv, x: sum(XP_TO_NEXT.get(k, 0) for k in range(1, lv)) + x     # noqa: E731
-        per = (total(lv1, xp1[0]) - total(lv0, xp0[0])) / landed
+        gained = xp1[0] - xp0[0] if lv1 == lv0 else (
+            xp0[1] - xp0[0] + sum(economy.XP_TO_NEXT.get(k, 0) for k in range(lv0 + 1, lv1)) + xp1[0])
+        per = gained / landed
         if per != int(per) or not 2 <= per <= 12:
             return                               # a misread, or a level-up whose XP bar we did not read
         per = int(per)
         seen = getattr(self, '_xp_per_buy_seen', None)
         self._xp_per_buy_seen = per
         if seen == per and per != getattr(self, 'xp_per_buy', 4):
-            self.xp_per_buy = per
+            self.xp_per_buy = economy.NOW.xp_per_buy = per
             self.log(ev='xp_per_buy', stage=scr.stage, xp=per)
 
     def cap_next_xp(self, plan, scr, made):
@@ -4902,7 +5136,7 @@ class Player:
         if rp is None:
             return
         rp.p['strategy'] = plan.get('strategy')
-        for k in ('board', 'items', 'strip', 'keep', '_requested_moves'):
+        for k in ('board', 'objects', 'items', 'strip', 'keep', '_requested_moves'):
             if plan.get(k) is not None and plan.get(k) != rp.p.get(k):
                 self.log(ev='plan_corrected', stage=stage, key=k)
                 rp.p[k] = plan[k]
@@ -4964,6 +5198,8 @@ class Player:
 
     def opening_inventory(self, scr, frame):
         """Read starting bodies before the first question, one targeted panel per pass."""
+        if coach_mode():
+            return True                         # no clicks: Follow.name_unknown names them
         if getattr(self, 'planned_once', False):
             return True
         from tft_player.state import Owned
@@ -4985,7 +5221,11 @@ class Player:
             self.log(ev='opening_inventory', stage=scr.stage, status='identified',
                      units=[dict(id=u.id, name=u.name, stars=u.star, loc=u.loc) for u in self.roster.units])
             return True
-        for u, bar in pending:
+        # one body that cannot be named held the question back for whole rounds (20261231-061736 1-4 to 2-2, and
+        # 20261231-144915 2-2 to 2-5: no plan at all): two reads each and 8 s in all, then the model is asked with it
+        # shown as unidentified; the combat-time reads go on
+        t0 = self.__dict__.setdefault('_opening_since', {}).setdefault(scr.stage, time.time())
+        for u, bar in pending if time.time() - t0 < 8 else ():
             key = (scr.stage, u.loc)
             if attempts.get(key, 0) >= 2:
                 continue
@@ -5003,7 +5243,9 @@ class Player:
             elif getattr(self, 'log_dir', None) is not None:
                 self.snap(frame, f'{scr.stage}-opening-inventory-unresolved', True, force=True)
             return False
-        return False                            # retry an unread body next phase; never invent its identity
+        self.log(ev='opening_inventory', stage=scr.stage, status='asked with unidentified units',
+                 units=[u.loc for u, _ in pending], seconds=round(time.time() - t0, 1))
+        return True
 
     def request_plan(self, scr, frame, kind='plan', change=None, interrupt=True):
         """kind 'plan': the round's first plan (with last round's leftovers);
@@ -5021,7 +5263,7 @@ class Player:
         if kind == 'plan' and not Player.opening_inventory(self, scr, frame):
             return
         self.plan_asked = scr.stage
-        if not getattr(self, 'rushing', False):
+        if not getattr(self, 'rushing', False) and not coach_mode():
             self.trait_check(frame, scr)     # the board's identities against the trait panel, fixed before asking
         self.plan_pending = True
         self.plan_calls += 1
@@ -5034,6 +5276,8 @@ class Player:
         phase = 'planning' if self.phase.planning else 'combat'
         scr.hp_stale = self.phase.planning and getattr(self, '_hp_seen_stage', None) != self.phase.stage
         scr.xp_per_buy = getattr(self, 'xp_per_buy', None)      # the calculator's, when an augment changed it
+        if scr.offers:
+            self._offers_shown = scr.stage                      # the state below lists them
         scr.item_ages = self.item_ages(scr.stage)               # how long each component has sat on the item bench
         # last round's carried board moves stop here: the model plans on the board its state shows (request e177, run
         # 20261103-233832 6-2: the 6-1 comp rule's "Brambleback -> (2,4)" ran 3 s after the 6-2 question went, benched
@@ -5091,6 +5335,9 @@ class Player:
                                                                   continuing_moves=(self.round_plan.p.get('_requested_moves')
                                                                                     if self.round_plan and self.round_plan.carry else None)))
             self.planned_once = True
+        if coach_mode():
+            from tft_player.coach_follow import PROMPT
+            prompt = prompt.replace('\n', f'\n{PROMPT}\n', 1)
         news = self.take_news()
         if news:                             # what happened since the model last decided
             first, _, rest = prompt.partition('\n')
@@ -5154,7 +5401,9 @@ class Player:
 
         def safe_install(obj):
             try:
-                install(obj)
+                with self.answer_lock:
+                    if not self.void(seq):
+                        install(obj)
             except Exception as e:
                 self.harness_error('plan install', e)
 
@@ -5172,12 +5421,21 @@ class Player:
         def handle():
             try:
                 text = ask_model(prompt, image, on_first=safe_install,
-                                 still_wanted=lambda: stage in (self.phase.stage, getattr(self, 'stage_seen', None)))
+                                 still_wanted=lambda: not self.void(seq) and stage in (
+                                     self.phase.stage, getattr(self, 'stage_seen', None)))
             except Exception as e:
                 text = f'FAILED: {e}'
             if kind == 'update' and str(change or '').startswith('COMBAT STARTED'):
                 from tft_player.coach import release_stage_opening
                 release_stage_opening(stage, answered=bool(text) and not text.startswith('FAILED:'))
+            with self.answer_lock:
+                if self.void(seq):
+                    self.log(ev='answer_dropped', stage=stage, kind=kind, why='the game changed hands since it was asked')
+                    self.model_call(kind, prompt, text, time.time() - t0)
+                    return
+                settle(text)
+
+        def settle(text):
             plan = planner.parse(text)
             full_errs = planner.validate(plan, self.roster, self.bench_items, names, level=lvl0,
                                          done=self.gives_since(old_rp, snap), queued=self.queued_gives(), gold=gold0,
@@ -5257,6 +5515,7 @@ class Player:
             if want != self.brain.plan.item_targets:
                 self.brain.plan.item_targets = want
                 self.log(ev='item_targets', stage=stage, targets=want, asked=t)
+        self.controls.take(plan, stage)
         self.apply_auto(plan, stage)
         st = plan.get('strategy')
         if not isinstance(st, dict):
@@ -5360,7 +5619,6 @@ class Player:
         click the elimination screen's exit button, or Settings -> EXIT TFT.
         Leaving is only ever done on evidence we are eliminated - exiting a game
         we are still in would forfeit it."""
-        from tft_player.ending import EXIT_TFT_BUTTON
         E = self.ending
         if E.game_over:
             # placement from the game itself: the elimination screen's "Nth place" when we were
@@ -5382,7 +5640,9 @@ class Player:
             if m:
                 self.placement_screen = (int(m.group(1)), f'elimination screen: "{m.group(0)}"')
             elif not getattr(self, 'exit_clicked', False) and not E.eliminated_seen:
-                self.placement_screen = (1, 'the game ended while we were still in it')
+                # 1st or 2nd: the last fight ends the match for both (20261231-155638 was written down as 1st, its end
+                # screen said 2nd). The client's result file says which
+                self.placement_screen = (None, 'the game ended while we were still in it: 1st or 2nd, not read')
             elif getattr(self, 'placement_screen', None) and self.placement_screen[0]:
                 pass                                 # the elimination screen's place, read when it showed
             else:
@@ -5394,7 +5654,7 @@ class Player:
         st = self.phase.stage and Phase._key(self.phase.stage)
         carousel = is_carousel(scr)    # its scan costs the chase CPU
         E.want_scan = bool(st and st >= (3, 1) and not scr.shop_visible and not scr.augments and not carousel)
-        if time.time() - self.exit_tried < 5:
+        if time.time() - self.exit_tried < 5 or coach_mode():       # leaving the game is the person's click
             return None
         if E.exit_button:
             x, y = E.exit_button
@@ -5407,14 +5667,17 @@ class Player:
             self.exit_tried, E.exit_button = time.time(), None
             return 'exit'
         hp = getattr(self, '_hp', None)
-        if E.eliminated_seen and hp is not None and hp <= 45:
-            if not self.reader.settings_open(frame):
+        # (only over the greyed end screen or its menu: after a click that worked, the loading screen got seven Escapes -
+        # live game 1, 2026-12-31)
+        if E.eliminated_seen and hp is not None and hp <= 45 and (
+                (menu := self.reader.menu_row(frame)) or E.greyed(frame)):
+            if not menu:
                 self.log(ev='exit_click', how='menu', text=E.eliminated_seen, hp=hp)
                 self.exit_clicked = True
                 self.inp.key('escape')
             else:
                 print(f'{self.phase.stage}: eliminated - Settings -> EXIT TFT')
-                self.inp.click(EXIT_TFT_BUTTON)
+                self.inp.click(menu['exit'])
             self.exit_tried = time.time() - 3.5
             return 'exit'
         return None
@@ -5696,14 +5959,22 @@ class Player:
         self.log(ev='item_confirm', slot=i, name=name)
         return name
 
-    def find_in_fight(self, unit, frame):
+    def find_in_fight(self, unit, frame, timer=None):
         """Where `unit` stands now in a fight (units move): right-click our units (green bars, nearest to where it
         was placed first) and read each one's panel until it is `unit` (name and star). -> the point to drop on (its
         body, under its bar, found again after the read), or None."""
-        deadline = time.monotonic() + 3.0
+        # 3 s was five reads at most, and a late board has 7 to 9 units: 27 of the Set 19 benchmark's 54 failed searches ran
+        # out of time with units unread. Longer while the fight has the time for it
+        deadline = time.monotonic() + (min(6.5, max(3.0, timer - 2)) if isinstance(timer, (int, float)) else 3.0)
+        self.fight_gone = False                  # the search read every living unit of ours and it is not among them
+        # our only unit of that name on the board is it whatever star its panel shows: the record can be a star behind
+        # (benchmark 20270101-013632 4-6: "Draven 2" was read, Draven* was looked for: "not found in the fight")
+        only = sum(u.name == unit.name and u.loc[0] == 'board' for u in self.roster.units) == 1 \
+            if getattr(self, 'roster', None) else False
+        is_it = lambda name, stars: name == unit.name and (only or not stars or stars == unit.star)
         bars = self.fight_bars(frame)
         shown = self.reader.read_panel(frame) if bars and getattr(self, 'reader', None) else (None, None)
-        if shown[0] == unit.name and (not shown[1] or shown[1] == unit.star):
+        if is_it(*shown[:2]):
             # the panel already shows the unit (left open by the last give's check, or by a give queued as crowded):
             # a click on it changes nothing, read_fresh takes that for a stale panel and needs a click on another
             # unit to land first - in a fight those miss (run 20261027-110551 3-3 Cassiopeia, 4-7 Elder Dragon: the
@@ -5727,8 +5998,10 @@ class Player:
         # nearest (3, 3) - four gives "not found in the fight")
         from tft_player.items import read_unit_items
         held = {i for i in unit.items or [] if i and i != 'unknown'}
-        shows = {b: len(held & {n for n, _, _ in read_unit_items(frame, b) or []}) if held else 0 for b in bars}
-        bars.sort(key=lambda b: (-shows[b], (b[0] - home[0]) ** 2 + (b[1] + 45 - home[1]) ** 2))
+        rows = {b: {n for n, _, _ in read_unit_items(frame, b) or [] if n != 'unknown'} for b in bars}
+        shows = {b: len(held & rows[b]) for b in bars}
+        # (then the bars that show an item it does not hold: another unit's, most likely)
+        bars.sort(key=lambda b: (-shows[b], len(rows[b] - held), (b[0] - home[0]) ** 2 + (b[1] + 45 - home[1]) ** 2))
         pts = [(b[0], b[1] + 45) for b in bars]
         reads = []                    # each panel read, logged: the next "not found" can be traced read by read
 
@@ -5750,13 +6023,13 @@ class Player:
                 return None, None
             name, stars, _ = self.read_fresh(pt, [])
             reads.append([round(pt[0]), round(pt[1]), name, stars])
-            if name == unit.name and (not stars or stars == unit.star):
+            if is_it(name, stars):
                 self.log(ev='fight_search', unit=repr(unit), bars=len(bars), reads=reads)
                 return name, current_point(pt, dy)
             return name, None
 
         retried, named = set(), set()
-        for k, pt in enumerate(pts[:6]):
+        for k, pt in enumerate(pts[:9]):
             if time.monotonic() >= deadline:
                 break
             # A missed panel is not helped by probing two other moving units and this
@@ -5777,14 +6050,16 @@ class Player:
         # FIGHT_BODY under the bar - a big model's body (Brambleback) stands well below its bar, and an enemy over
         # the bar takes the click (run 20261030-101714 4-5: Alpha Mark for the carry Brambleback, 8 bars, two reads
         # null and two bars unread: "not found", the carry fought the round without it)
-        again = [(b[0], b[1] + FIGHT_BODY) for k, (b, pt) in enumerate(zip(bars, pts))
+        again = [(k, (b[0], b[1] + FIGHT_BODY)) for k, b in enumerate(bars)
                  if k not in retried and k not in named][:4 - len(retried)]
-        for k, pt in enumerate(again):
+        for k, pt in again:
             if time.monotonic() >= deadline:
                 break
-            _, target = probe(pt, FIGHT_BODY)
+            name, target = probe(pt, FIGHT_BODY)
             if target is not None:
                 return target
+            if name:
+                named.add(k)
         self.log(ev='fight_search', unit=repr(unit), bars=len(bars), reads=reads)
         # no panel named it, but one bar's item row shows every item it holds (2 or more), and no other bar does: that
         # bar is the unit. Its own read named no champion of ours - an enemy stood over it in the crowd (run
@@ -5799,6 +6074,9 @@ class Player:
                 if said is None or said not in ours:
                     self.log(ev='fight_found_by_items', unit=repr(unit), point=[round(v) for v in pt], read=said)
                     return current_point(pt, 45)
+        if bars and len(named) == len(bars):
+            got = self.cap.read()
+            self.fight_gone = got is None or len(self.fight_bars(got[0])) <= len(bars)
         # The frame at the failed lookup, not just the frame before a long search:
         # retain the target, bars and roster alongside it for the next offline diagnosis.
         if getattr(self, 'log_dir', None) is not None:
@@ -5906,7 +6184,7 @@ class Player:
         the item left the bench and the unit's icon row shows it (or the item it completed); a
         consumable (Duplicator) must be gone, and a Duplicator's copy is added to the roster.
         Reusable marks are verified by the game's response to the drop."""
-        from tft_player.items import is_consumable, is_duplicator, learn_icon, radiant_twin
+        from tft_player.items import is_consumable, is_duplicator, learn_icon, radiant_twin, takes_all_items
         slot, item, unit = a.arg
         reusable, title_required = is_reusable(item), tooltip_only(item)
         from tft_player.state import item_give_error
@@ -5943,6 +6221,15 @@ class Player:
         if got is None:
             self.fail_cause = 'no frame to read the item bench from'
             return False
+        if getattr(a, 'fight', False) and isinstance(self, Player) and not REPLAY and not self.fight_bars(got[0]):
+            # none of our units stands in the fight (all fell, or it has not begun to show): nothing to drop on, so no
+            # slot is hovered and nothing searched. Once more in a moment, then in the next planning phase (11 of the
+            # Set 19 benchmark's 54 "not found" gives)
+            self.fail_cause = f'queued: none of our units stands in the fight - {item} is given when planning'
+            self.deferred = True
+            self.fight_give_wait = time.time() + 2.5
+            self.log(ev='fight_give_nobody', stage=getattr(scr, 'stage', None), unit=repr(unit), item=item)
+            return False
         names, detail = self.bench_names(got[0], detail=True)
         here = [k for k, n in enumerate(names) if n and base(n) == base(item)] or             [k for k, n in enumerate(names) if radiant_twin(base(n), base(item))]
         src = slot if slot in here else (here[0] if here else None)
@@ -5953,6 +6240,7 @@ class Player:
             cands = ([src] if src is not None else []) + [k for k in here if k != src]                 + [k for k, n in enumerate(names) if n == 'unknown']
             src, wrong = None, []
             neighbours = set()
+            was = list(track.slots)
             for probe in range(4):
                 if probe >= len(cands):
                     break
@@ -5986,6 +6274,17 @@ class Player:
             if src is None and wrong:
                 self.fail_cause = f'{item} not found: its tooltip text says {"; ".join(wrong)}'
                 return False
+            if src is not None and base(was[src]) != base(item):
+                # found on a slot the tracker had as something else: the slot it had the item on, whose picture names
+                # another item, does not hold a second one (Set 19 benchmark: that phantom was ordered again by the
+                # next plan - opus-5 4-7 Chain Vest twice, sonnet-4 3-1 Negatron Cloak, sonnet-5 4-1 Archangel's)
+                for j, n in enumerate(was):
+                    pic = detail[j][0] if detail and j < len(detail) else None
+                    if (j != src and n and base(n) == base(item) and base(track.slots[j]) == base(item)
+                            and pic not in (None, 'unknown') and base(pic) != base(item)
+                            and not radiant_twin(base(pic), base(item))):
+                        track.slots[j], track.text[j], track.fresh[j] = pic, False, False
+                        self.log(ev='item_phantom', stage=scr.stage, slot=j, tracked=n, picture=pic, found=src)
             if wrong:
                 self.log(ev='item_misread', stage=scr.stage, item=item, wrong=wrong, used=src)
             got = self.cap.read() or got          # the bench as it is now, for the checks below
@@ -6010,9 +6309,13 @@ class Player:
         fight = getattr(a, 'fight', False)
         target = None
         if fight:
-            target = self.find_in_fight(unit, got[0])
+            target = self.find_in_fight(unit, got[0], getattr(scr, 'timer', None))
             if target is None:
                 self.fail_cause = f'{unit} was not found among our units in the fight (read off their panels)'
+                if getattr(self, 'fight_gone', False):
+                    self.fail_cause = (f'queued: {unit} is not among our units still standing in this fight - given '
+                                       f'in the next planning phase')
+                    self.deferred = True
                 # not searched for again in this fight, whatever plan comes next (fight_give)
                 stage = getattr(scr, 'stage', None)
                 unfound = getattr(self, 'fight_unfound', None)
@@ -6032,6 +6335,20 @@ class Player:
                 self.log(ev='fight_give_crowded', stage=getattr(scr, 'stage', None), unit=repr(unit), item=item,
                          point=[round(v) for v in target], near=[[round(v) for v in b] for b in near])
                 return False
+            look = now[0] if now is not None else got[0]
+            if self.reader.read_panel(look)[0] == unit.name and panel_dead(look):
+                # it fell, and its panel stays open at 0 health: another of our units can stand there now (live test
+                # 2027-01-01 2-5: K'Sante died 0.8 s before the drop - the Chain Vest went to Gragas)
+                self.fail_cause = f'queued: {unit} has just fallen in this fight - given in the next planning phase'
+                self.deferred = True
+                self.__dict__.setdefault('fight_unfound', None)
+                stage = getattr(scr, 'stage', None)
+                if not self.fight_unfound or self.fight_unfound[0] != stage:
+                    self.fight_unfound = (stage, set())
+                self.fight_unfound[1].add(unit.id)
+                self.log(ev='fight_give_dead', stage=stage, unit=repr(unit), item=item,
+                         point=[round(v) for v in target])
+                return False
             before = list(unit.items or [])
         else:
             bar, before = self.unit_row(got[0], unit)
@@ -6042,11 +6359,11 @@ class Player:
         held = list(before or []) + [c for c in unit.items or [] if c not in (before or [])]
         before_count = Counter(held)
         gained = lambda row, name: row.count(name) > before_count[name]
-        done = next((BY_PAIR[tuple(sorted((c, item)))] for c in held
-                     if item in COMPONENTS and c in COMPONENTS and tuple(sorted((c, item))) in BY_PAIR), None)
+        done = next((MAKES[tuple(sorted((c, item)))] for c in held
+                     if item in COMPONENTS and c in COMPONENTS and tuple(sorted((c, item))) in MAKES), None)
         expect = done or item
         # any item this component completes also shows it landed
-        makes = {v for k, v in BY_PAIR.items() if item in k} if item in COMPONENTS else set()
+        makes = {v for k, v in MAKES.items() if item in k} if item in COMPONENTS else set()
         raw_name = lambda f, k, n: base(self.item_names.get(self.item_sig(f, k), n)) if n else None
         raw0 = [d[0] for d in detail] if detail else list(names)
         n_here = sum(1 for k, n in enumerate(raw0) if raw_name(got[0], k, n) == base(item))
@@ -6058,7 +6375,7 @@ class Player:
             if how is None:
                 return False
         self._last_drop = (unit.id, how, stage)
-        inp.drag(slot_point(src), target or loc_point(unit.loc))
+        inp.drag(slot_point(src), target or loc_point(unit.loc), hold=ITEM_HOLD)
         # the new icon animates in: read at the first changed frame it was missing or matched another item, and
         # 9 of 26 'failed' hand-outs (runs 221257, 152104, 213127) showed the expected item on the unit a moment
         # later. So: done as soon as the row shows the expected item, else the row read last, 2 s after the drop
@@ -6167,6 +6484,13 @@ class Player:
                                                              f'(unit {copy.id}) was added on the bench')
                 if self.roster.last_merge and not REPLAY:
                     self.confirm_merge(self.roster.last_merge, scr)
+            if takes_all_items(item):
+                # its items are off the unit now: the record ends, its row and panel say what it holds
+                self.log(ev='item_delivery', status='taken_off', stage=scr.stage, unit_id=unit.id, tool=item,
+                         items=list(unit.items or []))
+                unit.items, unit.items_read, unit.items_check, unit.items_expect = [], False, True, None
+                self.reread = getattr(self, 'reread', set()) | {unit.id}
+                self._unit_items_at = 0
             return True
         if after is None and not fight and not REPLAY:
             # the row is hidden (our tactician's bar over it, run 20261015-132144 5-6): its info panel shows the items
@@ -6301,15 +6625,20 @@ class Player:
         before = [n for n, _, _ in row or [] if n != 'unknown']
         held += list((Counter(before) - Counter(held)).elements())
         self._last_drop = (unit.id, how, stage)
-        self.inp.drag(slot_point(src), target or loc_point(unit.loc))
+        self.inp.drag(slot_point(src), target or loc_point(unit.loc), hold=ITEM_HOLD)
         t_drag = time.perf_counter()
         # gone on frames over 0.12 s: a missed drop's icon can be off its slot for a frame as it snaps back
         n0, left, since, got2 = sum(filled0), False, None, None
-        end = time.time() + self.GIVE_LEFT_S
-        while time.time() < end:
+        # the time counts for frames, not for the clock: the capture can lag on a loaded PC (live test 2027-01-01 3-2: the
+        # third B.F. Sword had left at once, no frame of it came in 0.6 s, and the give was called a miss). So a miss needs
+        # three frames from after the drop that show the item, and an item seen gone once is looked at again
+        end, limit, frames = time.time() + self.GIVE_LEFT_S, time.time() + 1.6, set()
+        while time.time() < end or not REPLAY and time.time() < limit and (since or len(frames) < 3):
             got2 = self.cap.read() or got2
             if got2 is None:
                 continue
+            if len(got2) > 1 and got2[1]:
+                frames.add(got2[1])
             if sum(bench_filled(got2[0])) < n0:
                 since = since or time.time()
                 if time.time() - since >= 0.12:
@@ -6356,8 +6685,8 @@ class Player:
 
     def verify_give(self, frame, unit, given, before, scr):
         """Check for a new item on the intended holder, then look for the actual holder."""
-        from tft_player.items import BY_PAIR, COMPONENTS, held_after_give, radiant_twin
-        recipes = {b if a == given else a: v for (a, b), v in BY_PAIR.items() if given in (a, b)} \
+        from tft_player.items import COMPONENTS, MAKES, held_after_give, radiant_twin
+        recipes = {b if a == given else a: v for (a, b), v in MAKES.items() if given in (a, b)} \
             if given in COMPONENTS else {}
         makes = set(recipes.values())
         expected = next((recipes[c] for c in before if c in recipes), given)
@@ -6365,6 +6694,7 @@ class Player:
         names = [n for n, _, _ in row or []]
 
         def gained(row):
+            row = Player.radiant_row(row, before, expected)
             new = Counter(row) - Counter(before)
             return next((n for n in new if n == given or n in makes or radiant_twin(n, given)), None)
 
@@ -6378,9 +6708,20 @@ class Player:
                 if name == unit.name:
                     names = list(held or [])
                     landed = gained(names)
+            if landed is None and found[0] is None:
+                # the item left the item bench, no other unit shows it, and this unit has as many icons as it should
+                # hold now, the unnamed ones covering it: it landed (give_item's rule). Run 20261231-164115: Olaf's
+                # Tear, Adaptive Helm, Gloves and Chain Vest were reported missing and stayed off the records for 1 to 12 min
+                want = held_after_give(before, given, expected if expected != given else None)
+                named = Counter(n for n in names if n != 'unknown')
+                if len(names) == len(want) and not named - Counter(want) and (Counter(want) - named)[expected]:
+                    self.log(ev='give_by_count', stage=getattr(scr, 'stage', None), unit=repr(unit), item=given,
+                             read=names, holds=want)
+                    names, landed = list(want), expected
             if landed is None:
                 self.misplaced(given, makes, unit, scr, f"{unit}'s row shows {names or 'nothing'}", found=found)
                 return None
+        names = Player.radiant_row(names, before, expected)
         if radiant_twin(landed, given):
             names[names.index(landed)] = landed = given
         expected_row = held_after_give(before, given, landed if landed in makes else None)
@@ -6834,6 +7175,15 @@ class Player:
                 u.items_check = True
                 self.reread = getattr(self, 'reread', set()) | {u.id}
                 continue
+            if got and not u.items and u.name and set(got) == {'unknown'} and not REPLAY:
+                # icons nobody can name on a unit the records hold no item for: its own body reads as icons (Set 19:
+                # Senna 11 times in 34 games, and Gragas with three; the model is told they hold items; of the 4 whose panel
+                # was opened later 3 held nothing). Its info panel decides
+                if not getattr(u, 'items_check', False):
+                    self.log(ev='items_unexplained', stage=scr.stage, unit=repr(u), read=got)
+                u.items_check = u.row_unknown = True
+                self.reread = getattr(self, 'reread', set()) | {u.id}
+                continue
             if got != u.items or not u.items_read:
                 self.log(ev='unit_items', stage=scr.stage, unit=repr(u), was=u.items, read=got)
             u.items, u.items_read = got, True
@@ -6899,6 +7249,7 @@ class Player:
                 u.sure, u.items, u.items_read = True, list(items or []), True
                 u.arrival_source = 'a bench object read as a unit'
                 self.roster.add(u)
+                self.roster.claim_unlocated(name, 3 ** (u.star - 1))
                 self.bench_objs.pop(slot, None)
                 self.roster.blocked = {k: v for k, v in self.roster.blocked.items() if k != slot}
                 self.log(ev='bench_probe', stage=scr.stage, slot=slot, conf=o['conf'], found='unit', name=name,
@@ -6943,6 +7294,19 @@ class Player:
         return any(o.get('kind') == 'interactable' and (slot, scr.stage) not in tried
                    for slot, o in (getattr(self, 'bench_objs', None) or {}).items())
 
+    def release_stale_model(self, scr):
+        """Give back the model held for a container's question when none will be asked: no choice screen within 8 s, or the
+        option was taken without a question. Looked at on every tick: it was looked at only in settled planning
+        ticks, and an unseen row kept every other question waiting 31-37 s (12 anvils of 2026-12-10)."""
+        held = getattr(self, 'model_reserved', None)
+        if not held or not (self.choice.get('planned') if self.choice else time.time() - held > 8.0):
+            return
+        from tft_player import coach
+        self.model_reserved = None
+        coach.release_model()
+        self.log(ev='model_released', stage=scr.stage,
+                 why='taken without a question' if self.choice else 'no choice screen after opening')
+
     def auto_open_container(self, scr):
         """A container is on the bench: if the model is free RIGHT NOW, hold it (coach.reserve_model) and open
         the container, so that the choice question goes out the moment its options show - in planning or in
@@ -6950,10 +7314,6 @@ class Player:
         back when the choice call ends, or when no choice screen came."""
         from tft_player import coach
         held = getattr(self, 'model_reserved', None)
-        if held and not self.choice and time.time() - held > 8.0:          # opened, but no choice screen came
-            self.model_reserved = None
-            coach.release_model()
-            self.log(ev='model_released', stage=scr.stage, why='no choice screen after opening')
         if not self.auto_open or self.choice or self.plan_pending or coach.STOPPED or held:
             return False
         if scr.timer is not None and scr.timer <= 1 and self.phase.planning:
@@ -7061,87 +7421,85 @@ class Player:
             self.log(ev='bench_blocked', stage=scr.stage, slots=blocked)
         self.roster.blocked = blocked
 
-    CHOICE_TITLE = (860, 812, 1060, 846)        # "Choose One" above a row of option cards
-    CHOICE_TIMER = (1068, 835, 1105, 863)      # game 65 calls/0013-0.jpg: 26, separate from fight timer 2
+    CHOICE_TITLE_X = (860, 1060)               # "Choose One" above a row of option cards; its height is found
+    CHOICE_TIMER = (1050, 9, 1105, 36)         # the row's own timer: x, and y below the title's middle
     CHOICE_MARGIN = 4.0
 
     def read_choice(self, frame):
-        """An open 'Choose One' row (an item anvil, a reward): [(point to click, option name)], or
-        [] when none is up. The names sit at fixed places for 2-5 cards; otherwise the row is
-        searched with text detection (slow)."""
+        """An open 'Choose One' row (an item anvil, a reward): [(point to click, option name)], or [] when none is up.
+        The cards are counted by their colour (bench.choice_row), then each is named on its own: a card whose name is
+        in no list keeps the words read off it (title and text), one with nothing readable is None - it is still a
+        card. Before (5 of 41 recorded rows): the first card count whose names all read was taken, so one unread outer
+        name made 5 cards the middle 3 and the model never heard of the other two."""
+        if self.choice_title(frame) is None:
+            return []
+        return self.read_choice_cards(frame)
+
+    def choice_title(self, frame, fresh=True):
+        """The y (1080p) of the title "Choose One" over the shop, or None. Its place is found (bench.choice_title_y),
+        then read: the box of Set 18 cut the letters in half and read "Cheose One" on every English Set 19 row."""
+        from tft_player import bench
+        y = bench.choice_title_y(frame)
+        if y is None:
+            return None
+        h, w = frame.shape[:2]
+        s, (x0, x1) = h / 1080, self.CHOICE_TITLE_X
+        box = (round(w / 2 + (x0 - 960) * s), round((y - 17) * s), round(w / 2 + (x1 - 960) * s), round((y + 17) * s))
+        text, = self.fresh_texts(frame, [box]) if fresh else self.reader._texts(frame, [box], None)
+        return y if 'choose' in (text or '').lower() else None
+
+    def read_choice_cards(self, frame):
+        """The cards of an open choice row, left to right (read_choice): [(point to click, name, or words read, or None)]."""
+        from tft_player import bench
         from tft_player.screen import match_name
+        from tft_player.trait_text import choice_names
         h, w = frame.shape[:2]
         s = h / 1080
         S = lambda b: (round(w / 2 + (b[0] - 960) * s), round(b[1] * s), round(w / 2 + (b[2] - 960) * s), round(b[3] * s))
-        title, = self.fresh_texts(frame, [S(self.CHOICE_TITLE)])
-        if 'choose' not in (title or '').lower():
+        coloured = bench.choice_row(frame)
+        centres = coloured or bench.text_row(frame)
+        if not centres:
             return []
-        from tft_player.trait_text import choice_names
         names = list(self.reader.item_names()) + choice_names()     # items, and trait choices (Kha'Zix, Primal)
         # Kha'Zix's cards say "Evolve Ravager": the trait is the name ("evolveravager" was 0.70 from "ravager")
-        name_of = lambda t: match_name(re.sub(r'^\W*evolve\s+', '', t or '', flags=re.I), names, 0.75)
-        bottom = {}
-        for n in (5, 4, 3, 2):
-            centres = [962 + (k - (n - 1) / 2) * 265 for k in range(n)]
-            txt = self.fresh_texts(frame, [S((c - 125, 955, c + 125, 995)) for c in centres])
-            bottom.update(zip(centres, txt))
-            got = [name_of(t) for t in txt]
-            if all(got):
-                return [((c, 915), g) for c, g in zip(centres, got)]
-        # the purple Evolve panel (Kha'Zix) has taller cards: the names sit lower, at 995-1035 (run 20261029-062018
-        # 3-3: the boxes above read nothing, the text detection cut the names at 1010 and found 2 of the 4 cards; the
-        # model's "option 2, Evolve Ravager" was out of range and the screen ran out the planning phase)
-        for n in (5, 4, 3, 2):
-            centres = [962 + (k - (n - 1) / 2) * 265 for k in range(n)]
-            got = [name_of(t) for t in self.fresh_texts(frame, [S((c - 125, 995, c + 125, 1035)) for c in centres])]
-            if all(got):
-                return [((c, 915), g) for c, g in zip(centres, got)]
-        # a name on two lines (Coven's "Convert 40 Essence / to loot", "Continue gathering / Essence"): the line above
-        # joined with the one read - one OCR batch (0.1 s) before the text detection below, which took 10-12 s a screen
-        # in a game (run 20261022-025740 3-6 and 3-7: the planning phase's board moves never ran)
-        cs = sorted(bottom)
-        top = dict(zip(cs, self.fresh_texts(frame, [S((c - 125, 925, c + 125, 962)) for c in cs])))
-        for n in (5, 4, 3, 2):
-            centres = [962 + (k - (n - 1) / 2) * 265 for k in range(n)]
-            got = [name_of(f'{top[c] or ""} {bottom[c] or ""}'.strip()) for c in centres]
-            if all(got):
-                return [((c, 915), g) for c, g in zip(centres, got)]
-        # otherwise text detection over the cards: every card's lines, grouped by place, matched as a whole first
-        # (then its biggest line). A card whose text matches no name is still a card, named None: the count must be
-        # right (run 20261013-220557 5-5: Draven's 3 bounty cards were read as 2 - "10,000 damage." as Damage Amp,
-        # "components" as 1 component - and the model's pick of the third card was refused as out of range)
-        x0, y0 = round(w / 2 + (250 - 960) * s), round(900 * s)
-        crop = frame[y0:round(1040 * s), x0:round(w / 2 + (1670 - 960) * s)]
-        cards = []
-        for cx, cy, ht, t in sorted(self.reader._detect(crop, 'choice'), key=lambda r: r[0]):
-            if not t.strip():
-                continue
-            x = (x0 + cx - w / 2) / s + 960
-            card = next((c for c in cards if abs(x - sum(c['x']) / len(c['x'])) < 100), None)
-            if card is None:
-                card = {'x': [], 'lines': []}
-                cards.append(card)
-            card['x'].append(x)
-            card['lines'].append((cy, ht, t))
+        # (a line of numbers is no name: a pop-up's "4.22 4695.5k D" was K/DA)
+        letters = lambda t: len(re.findall(r'[^\W\d_]', t or ''))
+        name_of = lambda t: (match_name(re.sub(r'^\W*evolve\s+', '', t, flags=re.I), names, 0.75)
+                             if letters(t) > len(re.findall(r'\d', t or '')) else None)
+        # recognition only, at most two batches: text detection here took one 44.9 s tick (live run 20261231-071250 4-5:
+        # the model was asked after planning had ended). First the name's line of every card (its middle: y 990)
+        row = lambda cs, r, y0, y1: [S((c - r, y0, c + r, y1)) for c in cs]
+        first = dict(zip(centres, self.fresh_texts(frame, row(centres, 110, 972, 1012))))
+        named = {c: name_of(t) for c, t in first.items()}
+        rest = [c for c in centres if named[c] is None]
+        if rest:
+            # then, for the others: the taller cards' lower line; the line above, for a name on two lines; the name's line
+            # narrower (a panel over an outer card's edge adds words); and every line of words the card's pixels show, for
+            # a card in no list (a trait's cash-out, a champion, an amount of gold, an instrument): its own words
+            fixed = [(110, 995, 1035), (110, 925, 962), (88, 972, 1012)]
+            own = [bench.card_lines(frame, c, 968 if coloured else 945)[:2 if coloured else 3] for c in rest]
+            txt = self.fresh_texts(frame, [b for f in fixed for b in row(rest, *f)] + [b for bs in own for b in bs])
+            n, at = len(rest), len(fixed) * len(rest)
+            low, top, narrow = (txt[k * n:(k + 1) * n] for k in range(3))
+            for k, c in enumerate(rest):
+                lines, at = txt[at:at + len(own[k])], at + len(own[k])
+                words = ' '.join(t.strip() for t in lines if t and t.strip())
+                if not words and letters(first[c]) >= 4:         # something lies over the letters: what the fixed lines read
+                    words = f'{first[c]} {low[k] or ""}'.strip()
+                named[c] = (name_of(narrow[k]) or name_of(low[k]) or name_of(f'{top[k] or ""} {narrow[k] or ""}'.strip())
+                            or name_of(words) or (words if len(re.findall(r'\w', words)) >= 2 else None))
         out = []
-        for c in cards:
-            if not 330 <= sum(c['x']) / len(c['x']) <= 1595:
-                continue                          # outside any card (5 cards: centres 432-1492): board text
-            whole = ' '.join(t for _, _, t in sorted(c['lines']))
-            biggest = max(c['lines'], key=lambda l: l[1])[2]
-            out.append(((sum(c['x']) / len(c['x']), 915), name_of(whole) or name_of(biggest)))
-        return sorted(out, key=lambda o: o[0][0])
+        for c in centres:
+            got = named[c]
+            out.append(((c, 940), got))      # inside every kind of card (an anvil's top edge is at 911, Bling's at 915)
+        return out
 
     def choice_up(self, frame):
         """A 'Choose One' row is over the shop (its title read now, one OCR box)."""
-        h, w = frame.shape[:2]
-        s, b = h / 1080, self.CHOICE_TITLE
-        box = (round(w / 2 + (b[0] - 960) * s), round(b[1] * s), round(w / 2 + (b[2] - 960) * s), round(b[3] * s))
         try:
-            title, = self.fresh_texts(frame, [box])
+            return self.choice_title(frame) is not None
         except Exception:
             return False
-        return 'choose' in (title or '').lower()
 
     def fresh_texts(self, frame, boxes):
         """OCR of these boxes now, never the reader's cache: its 'crop barely changed' test kept "Choose One" and
@@ -7190,36 +7548,47 @@ class Player:
         if self.pilot:
             return self.pilot_watch_choice(frame, scr)
         from tft_player import bench
+        self.release_stale_model(scr)
         if not self.choice and time.time() - getattr(self, '_choice_at', 0) < 0.3:
             return False
         self._choice_at = time.time()
+        if self.__dict__.pop('_recheck_choice', False) and self.choice:
+            # the person had the game: the row they closed is not the row now open
+            now, old = self.read_choice(frame), self.choice.get('named') or []
+            if [n for _, n in now] != [n for _, n in old]:
+                self.log(ev='answer_dropped', stage=self.phase.stage, kind='choice', why='the row changed while the person played')
+                self.choice = None
         cards = bench.choice_cards(frame, fallback=not any(scr.shop or ()))
         # the "Choose One" title decides that a choice is up, and the option names come off the cards
         # (run 185805: shop art read as 2 cards five times - option 0 clicked on the shop; a 5-card
         # anvil read as 6 - "option 4 Giant Slayer" clicked Blue Buff; a component anvil's cards unseen)
         h, w = frame.shape[:2]
         s = h / 1080
-        box = self.CHOICE_TITLE
-        tbox = (round(w / 2 + (box[0] - 960) * s), round(box[1] * s), round(w / 2 + (box[2] - 960) * s), round(box[3] * s))
-        # read fresh only while a choice is open (to see it close): a fresh OCR every 0.3 s for nothing cost 9 % of the
-        # loop; an opening is seen by the cached read, which follows any real change of the crop
-        title, = self.fresh_texts(frame, [tbox]) if self.choice else self.reader._texts(frame, [tbox], None)
+        # read fresh only while a choice is open (to see it close); an opening is seen by the cached read, which follows
+        # any real change of the crop, and only where a title stands on a dark panel is anything read at all
+        title_y = self.choice_title(frame, fresh=bool(self.choice))
         detected_at = time.time()
         remaining = None
-        if 'choose' in (title or '').lower():
+        if title_y is not None:
             b = Player.CHOICE_TIMER
-            timer_box = (round(w / 2 + (b[0] - 960) * s), round(b[1] * s),
-                         round(w / 2 + (b[2] - 960) * s), round(b[3] * s))
+            timer_box = (round(w / 2 + (b[0] - 960) * s), round((title_y + b[1]) * s),
+                         round(w / 2 + (b[2] - 960) * s), round((title_y + b[3]) * s))
             raw, = self.fresh_texts(frame, [timer_box])
             if re.fullmatch(r'\d{1,2}', raw.strip()):
                 remaining = int(raw.strip())
         named = []
-        if 'choose' not in (title or '').lower():
+        if title_y is None:
             cards = []
         else:
             named = (self.choice or {}).get('named') or self.read_choice(frame)     # [(1080p point, option name)]
-            if named and len(named) != len(cards):
-                cards = [p for p, _ in named]            # the names read off the cards beat the colour scan
+            if not self.choice:
+                named = self.settle_choice(named)
+            if not named and scr.shop_visible:
+                # "Choose" was read off the arena while the shop is open (Chinese client, runs 20261213-012802 3-5 and
+                # 20261213-133315 4-5: the shop became a 6-card choice and held the loop 12-13 s): no row, no choice
+                cards = []
+            if named:
+                cards = [p for p, _ in named]            # the row's own count (bench.choice_row)
         c = self.choice
         if not cards:
             # still waiting for the model's answer: the screen stays "open" (run 152203 4-3: the cards were
@@ -7236,10 +7605,8 @@ class Player:
             # second Primal screen has 3 cards, the first had 4 - Bear was clicked at the 4-card place, in the gap)
             self.log(ev='choice_closed', stage=self.phase.stage, picked=c.get('clicked'), how='replaced by a new one')
             c = self.choice = None
-            named = self.read_choice(frame)
-            cards = bench.choice_cards(frame, fallback=not any(scr.shop or ()))
-            if named and len(named) != len(cards):
-                cards = [p for p, _ in named]
+            named = self.settle_choice(self.read_choice(frame))
+            cards = [p for p, _ in named] or bench.choice_cards(frame, fallback=not any(scr.shop or ()))
             if not cards:
                 return True
         lp = getattr(self, '_late_pick', None)
@@ -7250,7 +7617,7 @@ class Player:
         if c is None:
             c = self.choice = {'asked': time.time(), 'pick': None, 'cards': len(cards), 'seen': time.time(),
                                'named': named, 'deadline': detected_at + (remaining if remaining is not None else 25)}
-            names = [n for _, n in named] if len(named) == len(cards) and all(n for _, n in named) else None
+            names = [n or 'unread' for _, n in named] if any(n for _, n in named) else None
             planned = self.planned_choice(names)
             if planned is not None:
                 # the model planned this choice in its briefing (the Primal Blessing): taken at once, no model call -
@@ -7278,7 +7645,7 @@ class Player:
             if k is not None:
                 c['pick'], c['planned'] = (k, names[k]), True
                 self.log(ev='choice_item_plan_pick', stage=self.phase.stage, option=k, name=names[k], of=names)
-                self.news_event('choice_taken', self.phase.stage, f'choice screen ({", ".join(names)}): no answer in '
+                self.news_event('choice_taken', self.phase.stage, f'choice screen ({", ".join(n or "unread" for n in names)}): no answer in '
                                 f'time - took {names[k]}, what the item plan needs next')
         if c['pick'] is not None and not c.get('clicked'):
             i, name = c['pick']
@@ -7289,6 +7656,10 @@ class Player:
             if len(by_name) == 1 and by_name[0] != i:
                 self.log(ev='choice_by_name', option=i, name=name, card=by_name[0])
                 i = by_name[0]                       # the card that carries the name the model chose
+            if coach_mode() and 0 <= i < len(cards):
+                # the person clicks: the advice stays up until the row is gone
+                self.status_extra['choice'] = f'take {name or "card " + str(i + 1)} (card {i + 1} from the left)'
+                return True
             if 0 <= i < len(cards):
                 self.inp.click(cards[i])
                 # off the shop at once: a cursor left on a shop card opens its tooltip there, over the cards' place
@@ -7310,13 +7681,37 @@ class Player:
                     c['reasked'] = True
                     c['named'] = self.read_choice(frame)
                     n = len(c['named']) or len(cards)
-                    names = [x for _, x in c['named']] if c['named'] and all(x for _, x in c['named']) else None
-                    c['asked'], c['cards'] = time.time(), n
+                    names = [x or 'unread' for _, x in c['named']] if any(x for _, x in c['named']) else None
+                    c['asked'], c['cards'], c['no_answer'] = time.time(), n, False
                     self.news_event('choice_reasked', self.phase.stage,
                                     f'choice screen: your option {i} is not among the {len(cards)} cards read; '
                                     f'the row was read again ({n} cards)')
                     self.ask_choice(scr, n, names)
+        if c['pick'] is None and not c.get('clicked') and (c.get('no_answer') or
+                                                           time.time() - c['asked'] > self.CHOICE_HOLD_S):
+            # no usable answer: the rest of the round goes on. The row is still looked at each tick - an answer that
+            # comes later is clicked - and the game's own timer is the last resort
+            if not c.get('released'):
+                c['released'] = True
+                self.log(ev='choice_released', stage=self.phase.stage, waited=round(time.time() - c['asked'], 1))
+            return False
         return True
+
+    CHOICE_HOLD_S = 12.0       # s an open choice row holds every other action while its answer is awaited
+
+    def settle_choice(self, named):
+        """A row just opened: its cards fade in, so a name not read is looked at again on newer frames, until
+        0.7 s after this look at the screen began, reads included (a slow PC gets none: the question must go out). A name
+        once read is kept."""
+        until = self._choice_at + 0.7
+        while named and not all(n for _, n in named) and time.time() + 0.2 < until:
+            time.sleep(0.2)
+            got = self.cap.read()
+            again = self.read_choice(got[0]) if got else []
+            if len(again) >= len(named):
+                old = {round(p[0]): n for p, n in named}
+                named = [(p, n or old.get(round(p[0]))) for p, n in again]
+        return named
 
     def add_pending_give(self, name, uid):
         """The model took an item on a choice screen "to" a unit: it is given to that unit as soon as it
@@ -7399,6 +7794,13 @@ class Player:
         except Exception:
             return ''
 
+    def item_option_text(self, names):
+        """The offered artifacts', support and Radiant items' own text: no recipe or reference list explains them."""
+        from tft_player.items import item_kind, item_desc
+        lines = [f'{n}: {item_desc(n)}' for n in names or []
+                 if item_kind(n) in ('artifact', 'support', 'radiant') and item_desc(n)]
+        return ('Item effects (game data): ' + ' | '.join(lines) + '\n') if lines else ''
+
     def choice_price_text(self, frame, named):
         """Curio Cart uses the choice row but charges gold: read prices, never infer them from item names.
 
@@ -7418,7 +7820,9 @@ class Player:
         texts = self.fresh_texts(frame, boxes + [box(1500, 812, 1578, 842)])
         number = lambda text: int(text.strip()) if re.fullmatch(r'\s*\d{1,3}\s*', text or '') else None
         costs, gold = [number(t) for t in texts[:-1]], number(texts[-1])
-        if not any(c is not None for c in costs):
+        if gold is None or any(c is None for c in costs):
+            # a shop prices every card and shows the balance. One lone digit is a card's corner ornament (16 of 41
+            # recorded Set 19 rows told the model "1g" for an anvil's option)
             return ''
         prices = ', '.join(f'{i} {name or "unread item"}: {str(cost) + "g" if cost is not None else "price unread"}'
                            for i, ((_, name), cost) in enumerate(zip(named, costs)))
@@ -7431,6 +7835,7 @@ class Player:
         from tft_player import planner
         from tft_player.coach import ask_model
         question = self.choice                     # bind callbacks to this exact screen
+        asked = question['asked']
         co = self.container_opened
         lu = getattr(self, 'last_used', None)
         if co and time.time() - co[2] < 20:
@@ -7447,10 +7852,12 @@ class Player:
         prompt = (f'CHOICE SCREEN, stage {self.phase.stage}. Source: {source}.\n'
                   f'There are {n} options in a row where the shop was, numbered 0 (left) to {n - 1} '
                   f'(right). The game has a timer on it.\n'
-                  + (f"The options, as read off the cards: {', '.join(f'{k} {x}' for k, x in enumerate(names))}.\n"
-                     if names else 'Option names and effects have not been read.\n')
+                  + (f"The options, as read off the cards: {', '.join(f'{k} {x}' for k, x in enumerate(names))}."
+                     + (' An option marked unread is a card whose words could not be read.' if 'unread' in names else '')
+                     + '\n' if names else 'Option names and effects have not been read.\n')
                   + self.choice_price_text(self.last_frame, (self.choice or {}).get('named'))
                   + self.trait_option_text(names)
+                  + self.item_option_text(names)
                   + f'Board: {board}. Item bench: {held}.\n'
                   + (f'Your planned trait choices (from your briefing): {planned}.\n' if planned else '')
                   + 'Reply with two JSON objects and nothing else: first {"option": <index>, "name": "<supplied option '
@@ -7484,6 +7891,9 @@ class Player:
                     from tft_player import coach
                     self.model_reserved = None
                     coach.release_model()
+            # (not when the row was asked again meanwhile: that answer is still to come)
+            if question['asked'] == asked and question['pick'] is None and not question.get('clicked'):
+                question['no_answer'] = True                   # nothing usable came: the row no longer holds the loop
             self.model_call('choice', prompt, text, time.time() - t0)
             print(f"[choice {time.time() - t0:.0f}s] {str(text)[:160]}")
         threading.Thread(target=run, daemon=True).start()
@@ -7629,6 +8039,53 @@ class Player:
             self.survey_places = None
             self._board_bad_since = None
 
+    def held_hexes(self):
+        """The hexes board objects stand on (tft_player/hexes.py): not free for a unit."""
+        from tft_player.planner import _held_hexes
+        return _held_hexes(self.roster)
+
+    def watch_hexes(self, frame, scr):
+        """Special hexes and objects on the board (tft_player/hexes.py): which ones the fielded traits and held
+        augments put there, and where the board floor shows them."""
+        from tft_player import hexes as HX
+        if REPLAY or not self.phase.planning or time.time() - self.round_started < 2.5:
+            return
+        things = getattr(self.roster, 'things', None)
+        if things is None:
+            things = self.roster.things = HX.BoardThings()
+        try:
+            self.roster.mark_clones()
+            things.expect(HX.sources(self.tracked_traits(), self.augments_taken))
+            said = things.see(frame, scr.stage)
+        except Exception as e:                       # a fault here costs the hexes, never the tick
+            self.log(ev='hexes_error', stage=scr.stage, error=repr(e))
+            return
+        if said:
+            self.log(ev='board_things', stage=scr.stage, what=said)
+            self.news_event('board_things', scr.stage, said)
+
+    def place_object(self, thing, dst):
+        """Drag a board object to a hex and look for the coloured hexes round its new place."""
+        from tft_player import hexes as HX
+        things = self.roster.things
+        self.inp.drag(loc_point(('board', *thing.hex)), loc_point(('board', *dst)))
+        base = np.median([b[0] for b in things.base], axis=0) if things.base else None
+        others = [t.hex for t in things.things if t.holds and t is not thing]
+        got, seen, end = None, 0, time.time() + 1.5
+        while time.time() < end:
+            time.sleep(0.1)
+            got = self.cap.read()
+            seen = seen + 1 if got and (
+                HX.rim_moved(HX.rims(got[0]), others, thing.hex, dst)
+                or base is not None and HX.object_moved(HX.measure(got[0])[0], base, others, thing.hex, dst)) else 0
+            if seen >= 3:
+                thing.hex = dst
+                things.reads.clear()
+                return True
+        said = self.game_message(got[0]) if got else None
+        self.fail_cause = f'the object was not seen on hex {dst} after the drag' + (f'; the game said: "{said}"' if said else '')
+        return False
+
     def hexes_under_tactician(self, frame, hexes):
         """Those of `hexes` whose unit's health bar would be behind our tactician's name and level bar: bars there are
         left out (they can be the tactician's own green), so no bar there is no sign of no unit (game 50 6-1: the
@@ -7727,8 +8184,19 @@ class Player:
         one higher than the tracked board, everything else equal, with a fielded Kha'Zix that has not evolved.
         Then he evolved into that one. -> the trait learned, or None."""
         from tft_player.trait_text import evolutions
+        from tft_player.trait_text import trait_chain
         if not seen:
             return None
+        # a trait that turns into another one (Seraphine: Indie -> Rising Star -> Superstar): the panel shows the new name
+        for u in self.roster.board():
+            for t in u.traits:
+                chain = trait_chain(t)
+                new = [n for n in chain[chain.index(t) + 1:] if n in seen] if t in chain and t not in seen else []
+                if new:
+                    self.roster.evolve(u.name, new[-1])
+                    self.log(ev='evolved', stage=self.phase.stage, unit=u.name, trait=new[-1], how='trait panel')
+                    self.news_event('evolved', self.phase.stage, f'{u.name} is now a {new[-1]} (the trait panel shows it)')
+                    return new[-1]
         mine = self.tracked_traits()
         diff = {t: seen.get(t, 0) - mine.get(t, 0) for t in set(seen) | set(mine) if seen.get(t, 0) != mine.get(t, 0)}
         if len(seen) >= 9:                                    # 9+ rows: the rest hide behind '4+'
@@ -7771,13 +8239,14 @@ class Player:
             return bad, []
         board = [u for u in self.roster.board() if u.name]
         names = Counter(u.name for u in board)
-        from tft_player.trait_text import trait_bonus
+        from tft_player.state import board_traits
+        from tft_player.trait_text import counts_stars, trait_bonus
 
-        def tr(n, unit=None):
-            """A champion's count on the panel: its traits once (and what this unit evolved into), plus the
+        def tr(n, star=1):
+            """A champion's count on the panel: its traits once (its star level for a trait that counts stars), plus the
             game data's extra (Elder Dragon: +2 Riftbeast)."""
-            own = set(unit.traits if unit is not None else self.roster.traits_for(n))
-            out = Counter(own)
+            own = set(self.roster.traits_for(n))
+            out = Counter({t: star if counts_stars(t) else 1 for t in own})
             out.update({t: k for t, k in trait_bonus(n).items() if t in own})
             return out
 
@@ -7785,9 +8254,7 @@ class Player:
             return all(seen.get(t, 0) == m.get(t, 0) for t in (set(seen) | ({t for t, c in m.items() if c} if full else set())))
         hyps = []
         for u in board:
-            less = Counter(mine)
-            if names[u.name] == 1:
-                less.subtract(tr(u.name, u))                  # its traits leave only if it is its champion's only copy
+            less = board_traits([v for v in board if v is not u])      # another copy of its champion keeps the traits
             if balanced(less):
                 hyps.append(('remove', u, None))
             for c in CATALOG.units:
@@ -7795,7 +8262,7 @@ class Player:
                     continue
                 more = Counter(less)
                 if c not in names:
-                    more.update(tr(c))
+                    more.update(tr(c, u.star or 1))
                 if balanced(more):
                     hyps.append(('replace', u, c))
         for c in CATALOG.units:
@@ -7805,6 +8272,11 @@ class Player:
                 if balanced(more):
                     hyps.append(('add', None, c))
         return bad, hyps
+
+    def trait_board_sig(self, scr):
+        """All that decides what the trait panel should show: the round and each fielded unit with its star and items."""
+        return scr.stage, tuple(sorted((u.id, u.name or '', u.star, tuple(u.loc), tuple(u.traits), tuple(map(str, u.items)),
+                                        bool(u.unverified)) for u in self.roster.board())), len(self.augments_taken)
 
     def trait_check(self, frame, scr):
         """Confirmation before a model call that uses the board's champions (round plans and updates, a choice that
@@ -7817,8 +8289,18 @@ class Player:
         champions move)."""
         if REPLAY or frame is None or not self.phase.planning:
             return
+        # the same board in the same round was read to an end already: the panel takes 0.4-1 s, and it was read again
+        # before every question (~40 s of planning a game, 2026-12-31) with the same result
+        if self._trait_done == self.trait_board_sig(scr) and not getattr(self, 'trait_pending', None):
+            return
         seen = self.reader.trait_panel(frame)
         if not seen:
+            return
+        if not self.trait_equation(seen)[0]:
+            # the first read already says what we track: nothing to confirm with a second one
+            Player.log_lineup_diff(self, scr)
+            self.trait_gone, self.trait_note, self.trait_pending = set(), None, None
+            self._trait_done = self.trait_board_sig(scr)
             return
         # the panel must hold still: one read under an opening choice screen gave 2 of 5 traits (run 010416 2-1)
         time.sleep(0.15)
@@ -7834,8 +8316,10 @@ class Player:
         self.trait_gone = {u.id for k, u, _ in hyps if k == 'remove'}
         if not bad:
             self.trait_note, self.trait_pending = None, None
+            self._trait_done = self.trait_board_sig(scr)
             return
         if (scr.stage, tuple(bad)) == getattr(self, '_trait_left', ()):
+            self._trait_done = self.trait_board_sig(scr)
             return                                            # read this round and still unexplained: not again this round
         hyp_text = '; '.join(f"{'unit ' + str(u.id) + ' at ' + str(tuple(u.loc[1:])) + ' is ' + c if k == 'replace' else 'an untracked ' + c + ' is fielded' if k == 'add' else 'unit ' + str(u.id) + ' is not fielded'}"
                              for k, u, c in hyps[:3])
@@ -7857,8 +8341,12 @@ class Player:
         traits = lambda u: set(u.traits)
         board = self.roster.board()
         named = [u for k, u, c in hyps if u is not None]
-        rest = sorted([u for u in board if not u.name or u.unverified or traits(u) & over or (under and not traits(u) & under)],
-                      key=lambda u: (not (u.unverified or not u.name), not (traits(u) & over)))
+        # a trait that counts star levels (K/DA) is also wrong when its own unit's star is: those are read too
+        from tft_player.trait_text import counts_stars
+        starred = {t for t in bad if counts_stars(t)}
+        rest = sorted([u for u in board if not u.name or u.unverified or traits(u) & (over | starred)
+                       or (under and not traits(u) & under)],
+                      key=lambda u: (not (u.unverified or not u.name), not (traits(u) & (over | starred))))
         suspects, ids = [], set()
         for u in named + rest:                              # in order, each unit once
             if u.id not in ids:
@@ -7919,6 +8407,8 @@ class Player:
                         if lights is not None and lights[o.loc[1]] is False:
                             o.missing = f'its champion was read at {loc[1:]}; bench slot {o.loc[1]} shows no unit'
                             fixed.append(f'{name} record on the empty bench slot {o.loc[1]} set aside')
+                if u.name == name and stars and stars > u.star:
+                    self.merge_read(u, stars)
                 u.name, u.star = name, stars or u.star
                 u.unverified, u.sure = None, True
                 if not self.trait_equation(seen)[0]:
@@ -7927,6 +8417,7 @@ class Player:
             return
         bad2, _ = self.trait_equation(seen)
         self._trait_left = (scr.stage, tuple(bad2))
+        self._trait_done = self.trait_board_sig(scr)
         self.trait_pending = None
         self.trait_note = (f'Trait panel check: still differs after reading ({", ".join(bad2)}) - maybe an '
                            f'augment or emblem trait, or a hidden row.') if bad2 else None
@@ -7938,6 +8429,27 @@ class Player:
             self.alert('RECORD', 'trait check fixed ' + '; '.join(fixed)[:80], 'State')
         print(f'{scr.stage}: trait check {bad} -> read {len(todo)}' + (f', fixed: {fixed}' if fixed else '')
               + (f', left {bad2}' if bad2 else ''))
+
+    def merge_read(self, u, stars):
+        """u's panel shows a higher star level than recorded: a merge nobody saw. The copies it used leave the records: those
+        on a bench slot that shows no unit now, and purchases whose landing was unseen. Any still short stood on a slot
+        where another unit stands now: the bench records of that champion are read again (live game 2, 4-3: Gragas went to
+        2-star, his bench record stayed on slot 0 until 4-7 while a Kai'Sa stood there)."""
+        got = self.cap.read()
+        lights = self.bench_lights(got[0]) if got else None
+        visible = {x.loc for x in self.roster.units if not x.missing
+                   and not (x.loc[0] == 'bench' and lights and lights[x.loc[1]] is False)}
+        bought = len(self.roster.unlocated_copies(u.name, u.star))
+        old, gone = self.roster.set_star(u, stars, visible)
+        short = 2 - len(gone) - (bought - len(self.roster.unlocated_copies(u.name, old)))
+        self.__dict__.get('_purchase_merges', {}).pop(u.name, None)
+        u.star_badge_at = time.time()            # copies found missing later merge into it too (star_check)
+        again = [x for x in self.roster.bench() if x.name == u.name and x.star == old] if short > 0 else []
+        for x in again:
+            self.reread = getattr(self, 'reread', set()) | {x.id}
+            self.tries[x.id] = 0
+        self.log(ev='merge_read', stage=self.phase.stage, unit=repr(u), was=old, used=[x.id for x in gone],
+                 bought=bought, reread=[x.id for x in again])
 
     def trusted_read(self, loc, bars):
         """A unit's panel read that counts only when it can be this unit's: the click on its own bar's body; a
@@ -8052,6 +8564,8 @@ class Player:
         """Publish a positive identity fact and cancel stale intent in every owning plan."""
         if before[0] == unit.name:
             return
+        if before[0] is None and unit.name and not Player.came_off_board(self, unit, scr):
+            self.roster.claim_unlocated(unit.name, 3 ** (unit.star - 1))
         unit.identity_corrected = True
         unit.marks.clear()
         seen = set()
@@ -8069,6 +8583,27 @@ class Player:
         self.news_event('unit_corrected', scr.stage,
                         f'unit {unit.id} at {unit.loc} is {unit.name} {unit.star}-star, '
                         f'not {before[0] or "unidentified"} {before[1]}-star; stale steps cancelled')
+
+    def came_off_board(self, unit, scr):
+        """A carousel unit that finds the bench full is put on the board over the limit, and the game moves it to the
+        first bench slot that frees: one unit, not two (live test 2027-01-01 3-5: Locke stayed in the records at (0, 3)
+        and on bench slot 8). Only while the records hold more units than the board can, and its hex shows none."""
+        if unit.loc[0] != 'bench' or REPLAY or self.roster.slots_used() <= self.team_cap(scr):
+            return False
+        twins = [o for o in self.roster.board() if o is not unit and (o.name, o.star) == (unit.name, unit.star)
+                 and o.loc != UNPLACED_BOARD]
+        got = self.cap.read() if twins else None
+        if not got:
+            return False
+        seen = B.occupancy(got[0], exclude=self.watcher.tac[1])[1]
+        gone = [o for o in twins if o.loc[1:] not in seen]
+        if len(gone) != 1 or len(seen) > self.team_cap(scr):
+            return False
+        old = gone[0]
+        unit.items, unit.items_read = list(old.items or []), old.items_read
+        self.roster.units.remove(old)
+        self.log(ev='came_off_board', stage=scr.stage, unit=repr(unit), old=old.id, hex=old.loc[1:])
+        return True
 
     def drop_stale_identity(self, plan, names, unit):
         meant = names.get(unit.id)
@@ -8105,11 +8640,13 @@ class Player:
         slot had no health bar before the E. -> 'wait' when no bench bar is drawn at all yet (a planning phase opening:
         4-7 at 29 s showed a full bench with no bars), 'stale' when other bars are drawn but none in its slot and its
         tile does not read as a unit (the unit had gone or moved: the same frame showed a Brambleback where Cinderling
-        was tracked), else None. Only in a planning phase: in combat no bench bar is ever drawn, and 130 of 163 bench
-        sells in combat (2026-10-15..18) went through."""
+        was tracked), else None. In combat no bench bar is ever drawn, and 130 of 163 bench sells in combat
+        (2026-10-15..18) went through: there only a slot that reads as its own bare tile, at home, is 'stale' (live
+        game 1, 2-7: two sells pressed E on the empty slot beside Taric)."""
         from tft_player import bench as BN
         if not getattr(getattr(self, 'phase', None), 'planning', False):
-            return None
+            bare = BN.classify(frame, [False] * 9)[unit.loc[1]]['kind'] == 'empty'
+            return 'stale' if bare and self.bench_at_home(frame)[0] else None
         bars = B.bar_places(frame, exclude=self.watcher.tac[1] if getattr(self, 'watcher', None) else None)[0]
         if not any(bars):
             return 'wait' if any(u.loc[0] == 'bench' and u is not unit for u in self.roster.units) else None
@@ -8130,6 +8667,8 @@ class Player:
             return None
         bars = B.bar_places(frame, exclude=self.watcher.tac[1] if getattr(self, 'watcher', None) else None)[0]
         tracked = {u.loc[1] for u in self.roster.bench() if not u.missing}
+        if not any(bars) and not getattr(getattr(self, 'phase', None), 'planning', True):
+            bars = [x is True for x in self.bench_lights(frame)]         # (in a fight no bar is drawn: the tiles tell)
         free = [i for i, b in enumerate(bars) if b and i not in tracked and not self.on_tactician(i)]
         if len(free) != 1:
             return None
@@ -8352,7 +8891,12 @@ class Player:
                 if bounded and (len(found) >= 2 or time.time() - t0 >= 1.5):
                     remaining.append(loc)
                     continue
+                # the panel may show this very unit already (a trait check read it just before): another unit is shown first
+                # then. The first place read has no earlier one to take, so a tracked unit serves (live test 2027-01-01 2-7:
+                # Lucian on his hex gave no name)
                 others = [self.unit_point(f[0], bars) for f in found if f[1]][-2:]
+                known = {u.name: u.loc for u in self.roster.units if u.name and not u.missing and u.loc in on_screen and u.loc != loc}
+                others = (others + [self.unit_point(l, bars) for l in known.values()])[:2]
                 name, stars, items = self.read_fresh(self.unit_point(loc, bars), others)
                 read.add(loc)
                 found.append([loc, name, stars, items])
@@ -8361,7 +8905,7 @@ class Player:
                     here.missing = 'a board check found no unit at its place'
         try:
             read_places(places)
-            self.apply_partial_survey([f for f in found if f[1]], scr, reason)
+            self.apply_partial_survey([f for f in found if f[1]], scr, reason, on_screen)
             explained = {u.loc for u in self.roster.units if not u.missing}
             extra = sorted(on_screen - explained - read, key=lambda l: (l[0] != 'board', l[1:]))
             read_places(extra if bounded else extra[:4])
@@ -8369,7 +8913,7 @@ class Player:
             self.survey_places = (reason, [tuple(l) for l in places if tuple(l) not in read] or places)
             self.need_survey = reason
             return True                                   # not sent: the records stay; asked again if still wrong
-        self.apply_partial_survey([f for f in found if f[1]], scr, reason)
+        self.apply_partial_survey([f for f in found if f[1]], scr, reason, on_screen)
         tracked = {u.loc for u in self.roster.units if not u.missing}
         blind = {loc for loc, name, _, _ in found if name and loc[0] == 'board' and loc not in on_screen}
         ok = on_screen <= tracked and not {l for l in tracked - on_screen if l[0] == 'bench'}             and not ({l for l in tracked - on_screen if l[0] == 'board'} - blind)
@@ -8394,9 +8938,10 @@ class Player:
                  pending=remaining, found=[(list(f[0]), f[1], f[2]) for f in found], roster=repr(self.roster))
         return bounded or ok
 
-    def apply_partial_survey(self, found, scr, reason):
+    def apply_partial_survey(self, found, scr, reason, on_screen=()):
         """A board check stopped by the model's plan: each place read takes the unit read there (a tracked
-        unit of that name and star level moves to it), unread places keep their records."""
+        unit of that name and star level moves to it), unread places keep their records. A copy whose own place still shows a unit (on_screen) did not move: the unit
+        read is another one (live test 2027-01-01 2-2: a Sett read on the board took the record of the Sett on the bench)."""
         from tft_player.state import Owned
         changed = []
         reserved = {u.id for loc, name, stars, _ in found
@@ -8420,7 +8965,7 @@ class Player:
                 changed.append(f'{name} at {loc[1:]} is {stars}-star')
                 continue
             cands = [u for u in self.roster.units if u.name == name and (stars is None or u.star == stars)
-                     and u is not here and u.id not in reserved | used]
+                     and u is not here and u.id not in reserved | used and (u.missing or u.loc not in on_screen)]
             u = min(cands, key=lambda x: (x.loc[0] != loc[0], x.loc)) if cands else None
             if u is None and here is not None:
                 before_identity = (here.name, here.star)
@@ -8434,6 +8979,7 @@ class Player:
             if u is None:
                 u = Owned(name, stars or 1, loc, ours=True)
                 self.roster.add(u)
+                self.roster.claim_unlocated(name, 3 ** (u.star - 1))
             u.loc, u.unverified, u.missing = loc, None, None
             u.sure, u.star_assumed = True, False
             u.items = [i for i in items if i != 'unknown']
@@ -8540,8 +9086,12 @@ class Player:
                 u = next((x for x in old if x.loc == loc and not x.name), None)    # a '?' there takes the name
             if u is None:
                 u = Owned(name, stars or 1, loc, ours=True)
+                if not kept:
+                    self.roster.claim_unlocated(name, 3 ** (u.star - 1))      # an unseen buy: this is it
             else:
                 old.remove(u)
+                if not u.name and name and not kept:
+                    self.roster.claim_unlocated(name, 3 ** ((stars or u.star) - 1))
             u.loc, u.missing, u.name = loc, None, name or u.name
             if kept:
                 u.unverified = kept[0]
@@ -8635,6 +9185,7 @@ class Player:
                       and tuple(u.loc) not in read]
         before = repr(self.roster)
         new, old = self.survey_records(found)
+        Roster.mark_clones(types.SimpleNamespace(units=new))
         renamed = [(f[0], f[1]) for f in found if f[1] and (r := self.roster.at(f[0])) is not None and r.name
                    and r.name != f[1] and not r.unverified and len(f) <= 4 and not getattr(r, 'riding', None)]
         if renamed:
@@ -8805,14 +9356,17 @@ class Player:
             u.unverified = None                  # read off its own info panel now
             u.sure = True
             if not u.on_board or not u.items_read or getattr(u, 'items_check', False):
-                held = list(self.panel_items)
+                from tft_player.items import keep_form
+                held = keep_form(self.panel_items, u.items)
                 if getattr(u, 'items_check', False):
                     held = fill_from_records(held, u.items, getattr(u, 'items_expect', None))
                     self.log(ev='items_from_panel', stage=scr.stage, unit=repr(u), items=held, was=u.items)
                     # an item its row read that its panel does not show is a ghost of that row: the row does not put it
                     # back (read_roster_items) until a give to the unit
                     u.row_ghosts = set(getattr(u, 'row_ghosts', None) or ()) | {
-                        n for n in u.items or [] if n != 'unknown' and n not in held}
+                        n for n in u.items or [] if n != 'unknown' and n not in held} | (
+                        {'unknown'} if getattr(u, 'row_unknown', False) and not held else set())
+                    u.row_unknown = False
                 u.items, u.items_read, u.items_check, u.items_expect = held, True, False, None
                 u.items_predicted = False
             getattr(self, 'reread_asked', set()).discard(u.id)
@@ -9201,6 +9755,7 @@ class Player:
                 self.encounter = self._enc_reader.encounter(f)
                 if self.encounter:
                     self.log(ev='encounter', text=self.encounter)
+                    economy.note_rule(self.encounter)
                     print(f'encounter: {self.encounter}')
             except Exception as e:
                 self.log(ev='encounter_error', error=repr(e))
@@ -9225,13 +9780,117 @@ class Player:
             secs = round(time.time() - was[0])
             self.log(ev='resumed', stage=scr.stage, paused_at=was[1], seconds=secs)
             self.live.event(scr.stage, 'resumed', f'F7: continuing after {secs} s')
-            self.round_plan, self.next_plan, self.plan_asked = None, None, None
+            self.drop_plans()
             self.news_event('pause_over', scr.stage, f'the user paused the bot at {was[1]} for {secs} s (no input, no '
                                                  f'questions); the plan from before is dropped - this state is as '
                                                  f'the game is now')
             if not self.phase.planning:
                 self.request_plan(scr, frame, 'plan')    # in a fight: ask now (planning asks on its first tick)
         return False
+
+    def drop_plans(self):
+        """Everything decided about the game before a person had it: plans, and the answers still being written."""
+        with self.answer_lock:
+            self.answers_void = getattr(self, 'plan_seq', 0)
+            self.plan_pending = False
+            self.round_plan = self.next_plan = self.plan_asked = None
+            self.handover_rp = self._handover_saved = self._pending_fallback = None
+            self._next_replaces = self._superseded_rp = None
+            self._late_pick = None
+            self._recheck_cards = self._recheck_choice = True
+            self._trait_done = None
+
+    def void(self, seq):
+        """Was plan question number seq asked before a person last had the game?"""
+        return seq <= self.answers_void
+
+    def hand_over(self):
+        """The first thing of every tick: F7 was pressed since the last one. The AI plays (again, or still, after two
+        quick presses): what was planned before is dropped, then the input is allowed to go on (game.accept_turn)."""
+        from tft_player import game as G
+        n = G.turn()
+        if n == self.turn_seen and (getattr(self, 'follow', None) is None or coach_mode()):
+            if G._ACCEPTED != n:
+                G.accept_turn(n)
+            return
+        if not coach_mode():
+            if getattr(self, 'hands', None):
+                self.hands.running = False
+            self.follow = self.hands = None
+            self.drop_plans()
+            for k in ('identify', 'choice'):
+                self.status_extra.pop(k, None)
+            stage = self.phase.stage
+            self.log(ev='executor', on=True, stage=stage)
+            self.news_event('executor_on', stage, 'the player handed the game back: you play again and your plans are '
+                                                  'carried out. The state is the game as the player left it; your plans '
+                                                  'from before, also one you were still writing, do not run')
+        self.turn_seen = n
+        G.accept_turn(n)
+
+    def coach_tick(self, frame, scr):
+        """Coach Mode, one tick: read the game, follow what the person does, ask the model as in Autoplay and show its
+        advice. No input. -> True while the person plays (Autoplay's part of the tick is skipped)."""
+        from tft_player import coach_follow as CF
+        f = getattr(self, 'follow', None)
+        if not coach_mode():
+            return False                         # (F7 back to the AI: hand_over, before anything else of a tick)
+        if f is None:
+            f = self.follow = CF.Follow(self)
+            self.hands = None
+            if not getattr(self.inp, 'dry_run', False) and hasattr(self.inp, 'client'):
+                self.hands = CF.HandWatch(self.inp.client, self.cap)
+                self.hands.events = f.events
+                self.hands.start()
+            self.log(ev='executor', on=False, stage=scr.stage)
+        planning = self.phase.planning and scr.shop_visible
+        if is_carousel(scr) and not scr.shop_visible:
+            self.handle_carousel(frame, scr)
+            self._car_overlay = True
+            return True
+        if getattr(self, '_car_overlay', False):
+            self._car_overlay = False
+            if self.overlay:
+                self.overlay.show(path=None)
+        if scr.augments:
+            self.augment_gone = None
+            f.augment(scr)
+            self.publish(scr, False)
+            return True
+        if getattr(self, 'augment_open', None):
+            f.augment_closed(scr)
+        self.status_extra.pop('choice', None)
+        self.learn_bench_baseline(frame, scr)
+        choosing = self.watch_choice(frame, scr)
+        if getattr(self, 'combat_call', None):
+            self.send_combat_call(scr)
+        _, tac_box = self.watcher.tac
+        bench_seen, board_seen, places = B.bar_places(frame, exclude=tac_box)
+        f.tick(frame, scr, places)
+        if planning and not choosing:
+            settled = time.time() - self.round_started > 2.5 and scr.timer is not None and scr.timer > 1
+            # (not in the second after a move of theirs: the unit is in the air or its bar not drawn yet)
+            busy = f.events or f.again or (self.hands is not None and self.hands.busy)
+            if settled and not busy and time.time() - f.last_step > 1.0:
+                self.watch_lights(frame, scr)
+                if time.time() - getattr(self, '_bench_at', 0) > 0.3:
+                    self._bench_at = time.time()
+                    self.bench_perception(frame, bench_seen, scr, planning=True)
+                self.star_check(frame, scr, places)
+                self.roster.stage = scr.stage
+                self.roster.reconcile(bench_seen, board_seen, scr.board_count,
+                                      bench_kinds=[o['kind'] for o in self.bench_kinds] if self.bench_kinds else None)
+                if time.time() - getattr(self, '_unit_items_at', 0) > 0.6:
+                    self._unit_items_at = time.time()
+                    self.read_roster_items(frame, places, scr)
+                    self.check_carousel_unit(scr)
+            self.read_items(frame, scr)
+            if not self.augment_due(scr):
+                f.ask(frame, scr)
+        self.tick += 1
+        self.publish(scr, planning)
+        time.sleep(0.03)
+        return True
 
     def bench_located(self, scr, sell=None):
         """A bench action (E sell, a drag from or to the bench, an item onto a bench unit) only where the bench is: at
@@ -9387,6 +10046,7 @@ class Player:
         # ~0.06 s after now
         click = self.chaser.next_click(markers, self.bench_items, self.roster, self.brain.plan,
                                        pos=tac, now=t_cap, held=held, bars=bars, lag=time.time() + 0.06 - t_cap)
+        self.name_carousel(frame, markers, t_cap)
         if click:
             if self.chaser.item and self.chaser.target_angle is not None and not getattr(self, '_announced', None) == scr.stage:
                 print(f'{scr.stage} carousel: going for {self.chaser.item}')
@@ -9398,7 +10058,8 @@ class Player:
                 self.news_event('carousel', scr.stage,
                                 f'the controller went for {self.chaser.item} (on offer: {[m[2] for m in markers]})')
             try:
-                self.inp.click(click, 'right')
+                if not coach_mode():
+                    self.inp.click(click, 'right')
             except NotForeground:
                 pass
         self.show_carousel(scr, markers, tac, click)
@@ -9406,16 +10067,67 @@ class Player:
         self.read_carried(scr)
 
     def read_carousel_offer(self, frame, markers, scr):
-        """Only the first offer's views have a carousel-held-out calibration."""
-        if sum(bool(m[2]) for m in markers) < 5 or getattr(self, '_carousel_read_stage', None) == scr.stage:
+        """The champions' first names, from the carousel's first full view (name_carousel adds later views)."""
+        car = getattr(self, '_car_read', None)
+        if sum(bool(m[2]) for m in markers) < 5 or car and car['stage'] == scr.stage:
             return markers
         from tft_player.carousel_champions import read_offer
-        started = time.perf_counter()
-        offer = read_offer(frame, markers)
-        self._carousel_read_stage = scr.stage
-        self.log(ev='carousel_champions', stage=scr.stage, reads=offer.champions, markers=list(offer),
-                 seconds=round(time.perf_counter() - started, 3), scope='first_offer')
-        return offer
+        car = self._car_read = {'stage': scr.stage, 'markers': list(markers), 'offer': None, 'ids': None}
+
+        def read(image):
+            started = time.perf_counter()
+            try:
+                offer = read_offer(image, car['markers'])
+                self.log(ev='carousel_champions', stage=scr.stage, reads=offer.champions, markers=list(offer),
+                         seconds=round(time.perf_counter() - started, 3), scope='first_offer')
+            except Exception as e:
+                offer = car['markers']
+                self.log(ev='carousel_champions', stage=scr.stage, error=repr(e))
+            car['offer'] = offer
+        if self.chaser.phase(time.time()) == 'wait':
+            read(frame)                                        # our gate is closed: nothing to chase yet
+            return car['offer']
+        # our gate is open on the first full view in most carousels: the chase does not wait for the 0.2-0.4 s
+        raw = getattr(self.cap, 'raw', None)
+        car['raw'] = None if raw is None else raw.copy()
+        threading.Thread(target=read, args=(frame.copy(),), daemon=True).start()
+        return markers
+
+    def name_carousel(self, frame, markers, t_cap):
+        """After each chase tick: a finished read goes to the units it was made on, by their tracks, and the next view is
+        read in the background. A unit's name comes from the mean of its views (up to five)."""
+        car = getattr(self, '_car_read', None)
+        if not car:
+            return
+        from tft_player import carousel_champions as CC
+        if car['ids'] is None:
+            car['ids'] = self.chaser.tracks_at(car['markers'], t_cap)           # (the tick the read began)
+            car['offer_ids'] = car['ids']             # the units as the model is shown them, numbered
+            car['views'], car['reads'] = {}, 0
+        new = car.pop('view', None) or (car['offer'] if not car['reads'] else None)
+        if new is not None:
+            for tid, scores in zip(car['ids'], getattr(new, 'scores', [])):
+                if tid is not None and scores is not None:
+                    car['views'].setdefault(tid, []).append(scores)
+            car['reads'] += 1
+            units = {tid: CC.classify(sum(v) / len(v), CC.model()) for tid, v in car['views'].items()}
+            self.chaser.name_tracks(list(units), list(units.values()))
+            if car['reads'] > 1:
+                self.log(ev='carousel_champions', stage=car['stage'], scope='mean of views', view=car['reads'],
+                         reads=[dict(r, track=tid, views=len(car['views'][tid])) for tid, r in units.items()])
+        elif car['reads'] and car['reads'] < CC.VIEWS and not car.get('reading') and sum(bool(m[2]) for m in markers) >= 5:
+            ids, seen, image = self.chaser.tracks_at(markers, t_cap), list(markers), frame.copy()
+            car['reading'] = True
+
+            def read():
+                try:
+                    offer = CC.Offer(seen, [], CC.unit_scores(image, seen))
+                    car['ids'], car['view'] = ids, offer
+                except Exception as e:
+                    car['reads'] = CC.VIEWS
+                    self.log(ev='carousel_champions', stage=car['stage'], error=repr(e))
+                car['reading'] = False
+            threading.Thread(target=read, daemon=True).start()
 
     def read_carried(self, scr):
         """Once we hold a unit: click the unit we carry and read its panel - the champion and the item it brings (the
@@ -9423,7 +10135,7 @@ class Player:
         from tft_player.carousel import UNIT_DY
         ch = self.chaser
         done = self.__dict__.setdefault('_carried_read', {})
-        if not ch.got or scr.stage in done or REPLAY:
+        if not ch.got or scr.stage in done or REPLAY or coach_mode():
             return
         mine = sorted((math.dist(q, ch.pos), q) for q, it in ch.ring.off if it == ch.got and ch.pos is not None)
         if not mine or mine[0][0] > 120:
@@ -9512,17 +10224,26 @@ class Player:
             st['ranked'] = item_plan.first(want, st['ranked'], units, live=st['version'] == 'v2')
         if st['ranked'] and not st['applied']:
             st['applied'] = True
-            late = self.chaser.set_priority(st['ranked'], st['source']) is False
+            # a unit ranked as one (champion and item together) is the track it was read on
+            ids = (getattr(self, '_car_read', None) or {}).get('offer_ids') or []
+            units = {e: (ids[i] if i < len(ids) else None, champion, item)
+                     for e, (i, champion, item) in (st.get('units') or {}).items() if e in st['ranked']}
+            late = self.chaser.set_priority(st['ranked'], st['source'], units) is False
             print(f"{scr.stage} carousel: priority {st['version']} {st['ranked']} ({st['source']})")
             self.live.event(scr.stage, 'carousel', f"priority {st['version']}: {', '.join(st['ranked'])}")
             self.log(ev='carousel_ranking', stage=scr.stage, ranked=st['ranked'], source=st['source'],
                      model_ranked=st.get('model_ranked'), item_plan_ranked=st.get('item_ranked'),
-                     version=st['version'], late=late, adopted=not late,
+                     version=st['version'], late=late, adopted=not late, units=units,
                      active_ranked=list(self.chaser.priority), active_source=getattr(self.chaser, 'source', None),
                      on_offer=[m[2] for m in markers])
         # v2: once the offer is seen, the model ranks EVERY item on it, seeing which champion carries
         # it - asked even when v1 covers the offer (run 152104 5-4: v1 had only Deathblade on offer;
         # once it was taken nothing ranked was left)
+        car, raw = getattr(self, '_car_read', None), None
+        if car and car['stage'] == scr.stage and 'raw' in car and not st['asked']:
+            if car['offer'] is None:
+                return                                         # the champions' names go into the question
+            markers, raw = car['offer'], car['raw']
         if st['asked'] or not _cli()[0] or sum(1 for m in markers if m[2]) < 5:
             return
         st['asked'] = True
@@ -9531,7 +10252,7 @@ class Player:
         state = (f"HP {getattr(self, '_hp', None)}, {self.roster!r}, item bench: "
                  f"{[i for i in (self.bench_items or []) if i] or 'empty'}")
         prompt = CR.priority_prompt(offer, state, targets)
-        image = self.carousel_jpeg(markers)
+        image = self.carousel_jpeg(markers, raw)
 
         def run():
             t0 = time.time()
@@ -9540,6 +10261,7 @@ class Player:
                 r = CR.parse_priority(obj, offer)
                 if r and st['version'] != 'v2':
                     st['latency'], st['ranked'], st['version'] = time.time() - t0, r, 'v2'
+                    st['units'] = CR.offer_units(offer)
                     st['source'], st['applied'] = f'ranked on the offer in {time.time() - t0:.1f}s', False
             try:
                 ans = ask_model(prompt, image, on_first=first, timeout=40)
@@ -9648,14 +10370,18 @@ class Player:
         listed = list(ch.priority or [])
         rank = {it: stt for it, stt in view['ranking']}
         items = [(it, rank.get(it, 'free')) for it in listed if it in rank]
-        if ch.item and ch.item not in listed and not ch.got:
+        aim = ch.target_entry or ch.item
+        if ch.item and aim not in listed and not ch.got:
             items.append((ch.item, 'target'))             # a unit the model did not rank: shown as such
         frozen = getattr(self, '_car_frozen', None)
         if ch.got and (frozen is None or frozen[0] != scr.stage):
             self._car_frozen = (scr.stage, items)
         elif frozen and frozen[0] == scr.stage and ch.got:
             items = frozen[1]
-        note = ('grabbed ' + ch.got) if ch.got else ('not in the model\'s list' if ch.item and ch.item not in listed else '')
+        note = ('grabbed ' + ch.got) if ch.got else ('not in the model\'s list' if ch.item and aim not in listed else '')
+        # a ranked unit is shown as 'Lux + B.F. Sword' with its item's icon
+        items = [(f'{u[1]} + {u[2]}' if u[1] and u[2] else u[1] or u[2] or it, stt, u[2]) if u else (it, stt, it)
+                 for it, stt, u in ((r[0], r[1], ch.ranked_units.get(r[0])) for r in items)]
         phase = ('picked up' if ch.got else 'waiting for our gate' if ch.delay > 0.5 else
                  'stepping in' if ch.stepped else 'walking to it' if ch.item else 'reading the carousel')
         from tft_player.coach import forced_comp
@@ -9669,18 +10395,22 @@ class Player:
             view['pos'] = None
         self.overlay.show(top_left=top, top_right=None, bottom_left=None, path=view)
 
-    def carousel_jpeg(self, markers):
+    def carousel_jpeg(self, markers, raw=None):
         """The carousel for the model, each unit's item written beside its icon, so it sees which
         champion carries which item."""
         import io
         from PIL import Image, ImageDraw
-        raw = getattr(self.cap, 'raw', None)
+        raw = getattr(self.cap, 'raw', None) if raw is None else raw
         if raw is None:
             return self.screen_jpeg()
         im = Image.fromarray(raw).convert('RGB')
         s = im.height / 1080
         d = ImageDraw.Draw(im)
-        for x, y, it in markers:                     # markers are 1080p reference points (x centred on 960)
+        from tft_player.carousel import offer_units
+        numbered = bool(offer_units(markers))
+        for i, (x, y, it) in enumerate(markers, 1):  # markers are 1080p reference points (x centred on 960)
+            if numbered:
+                it = f'#{i} {it or "item unread"}'             # the number the question gives the unit
             if not it:
                 continue
             tx, ty = im.width / 2 + (x - 960 + 22) * s, (y - 12) * s
@@ -9800,12 +10530,12 @@ class Player:
         from tft_player.meta import META
         stage = scr.stage or self.phase.stage
         if self.reroll_stage != stage:
-            self.reroll_stage, self.rerolled = stage, set()
+            self.reroll_stage, self.rerolled, self.aug_left = stage, Counter(), None
         if time.time() - self.augment_clicked < 1.5:
             time.sleep(0.1)                      # picker closing / a rerolled card still flipping
             return
         rerollable = [i for i in range(3) if i not in self.rerolled]
-        hand = (stage, tuple(sorted(self.rerolled)))
+        hand = (stage, tuple(sorted(self.rerolled.items())))
         if self.augment_seen != hand:
             self.augment_seen, self.aug_answer = hand, None
             self.augment_default, why = self.pilot_augment(rerollable)
@@ -9924,7 +10654,7 @@ class Player:
         names, p = scr.augments, self.brain.plan
         stage = scr.stage or self.phase.stage          # the HUD is hidden behind the picker
         if self.reroll_stage != stage:
-            self.reroll_stage, self.rerolled = stage, set()
+            self.reroll_stage, self.rerolled, self.aug_left = stage, Counter(), None
         if time.time() - self.augment_clicked < 1.5:
             time.sleep(0.1)             # picker closing / rerolled card still animating
             return
@@ -9941,8 +10671,16 @@ class Player:
             p.augment_pick = p.augment_reroll = None
             time.sleep(0.1)
             return
-        rerollable = [i for i in range(len(names)) if i not in self.rerolled]
-        hand = (stage, tuple(sorted(self.rerolled)))   # a hand = the stage and the cards rerolled so far
+        if self.__dict__.pop('_recheck_cards', False) and self.augment_open:
+            # the person had the game: an answer about cards they rerolled is not carried out on the new ones
+            self._aug_known_stage = None
+            now = self.read_augment_hand(stage)
+            if list(now) != list(self.augment_open['names']):
+                self.augment_seen = self.coach.pending_augment = None
+                p.augment_pick = p.augment_reroll = p.augment_name = None
+                self.log(ev='answer_dropped', stage=stage, kind='augment', why='the cards changed while the person played')
+        rerollable = self.rerollable_cards(len(names))
+        hand = (stage, tuple(sorted(self.rerolled.items())))   # a hand = the stage and the rerolls made so far
         if self.augment_seen == hand:
             names = list(self.augment_read)
         if self.augment_seen != hand:
@@ -9952,6 +10690,7 @@ class Player:
                     time.sleep(0.2)
                     return
             names = self.read_augment_hand(stage)
+            rerollable = self.rerollable_cards(len(names))         # (the buttons were read with the names)
             self.augment_seen = hand
             self._augment_ban_retry = None
             self.augment_open = {'stage': stage, 'names': list(names)}
@@ -9972,14 +10711,15 @@ class Player:
             self.aug_final = False
             self.coach.ask(scr, self.roster, augments=names, rerollable=rerollable,
                            image=self.screen_jpeg(), default=self.augment_default, note=self.augment_note,
-                           held=list(self.augments_taken), raw=self.augment_raw)
+                           held=list(self.augments_taken), raw=self.augment_raw,
+                           left=self.aug_left, first=not self.rerolled)
             self.augment_note = None
         want = [i for i in (p.augment_reroll or []) if i in rerollable]
         bad = [i for i in (p.augment_reroll or []) if i not in rerollable]
         if bad:
-            # each card rerolls once: a reroll asked for a card that used it is told to the model, never dropped silently
+            # a reroll asked for a card that has none left is told to the model, never dropped silently
             self.augment_note = (f'Your last reply asked to reroll card {", ".join(map(str, bad))}, which has no reroll '
-                                 f'left (each card rerolls once).')
+                                 f'left.')
             self.log(ev='augment_reroll_invalid', stage=stage, asked=p.augment_reroll, rerollable=rerollable)
             p.augment_reroll = want or None
         if want:
@@ -10008,7 +10748,8 @@ class Player:
                     self.coach.ask(scr, self.roster, augments=names, rerollable=[] if final else rerollable,
                                    image=self.screen_jpeg(), default=self.augment_default, note=note,
                                    timing=(scr.timer, self.answer_time()) if final else None,
-                                   held=list(self.augments_taken), raw=self.augment_raw)
+                                   held=list(self.augments_taken), raw=self.augment_raw,
+                                   left=self.aug_left, first=not self.rerolled)
                     return
                 # no fallback (the user): the model decides; if it never answers, the game's own
                 # timer picks a card, as it would for a player who didn't click
@@ -10082,7 +10823,8 @@ class Player:
         if not self.coach.busy:
             asked = self.coach.ask(scr, self.roster, augments=names, rerollable=rerollable,
                                    image=self.screen_jpeg(), default=self.augment_default, note=note,
-                                   held=list(self.augments_taken), raw=self.augment_raw)
+                                   held=list(self.augments_taken), raw=self.augment_raw,
+                                   left=self.aug_left, first=not self.rerolled)
             if asked:
                 self._augment_ban_retry = None
                 self.aug_wait = self.coach.finished
@@ -10096,26 +10838,34 @@ class Player:
         """
         if getattr(self, '_aug_known_stage', None) != stage:
             self._aug_known_stage, self._aug_known = stage, {}
-            self._aug_seen_rerolled = set()
-        for i in self.rerolled:
-            if i in self._aug_known and i not in getattr(self, '_aug_seen_rerolled', set()):
-                del self._aug_known[i]          # a new card sits there now
-        self._aug_seen_rerolled = set(self.rerolled)
-        names, previous, raw = [None] * 3, [None] * 3, [''] * 3
+            self._aug_seen_rerolled = Counter()
+        for i in Counter(self.rerolled) - getattr(self, '_aug_seen_rerolled', Counter()):
+            self._aug_known.pop(i, None)        # a new card sits there now
+        self._aug_seen_rerolled = Counter(self.rerolled)
+        names, previous, raw, left = [None] * 3, [None] * 3, [''] * 3, None
         for _ in range(4):
             time.sleep(0.4)              # a rerolled card flips for a moment
             got = self.cap.read()
             if got is None:
                 continue
             current, raw = self.reader.read_augments(got[0])
+            left = self.reader.augment_rerolls(got[0])
             names = [n if n and n == previous[i] else None for i, n in enumerate(current)]
             previous = current
             if all(n or i in self._aug_known for i, n in enumerate(names)):
                 break
         names = [n or self._aug_known.get(i) for i, n in enumerate(names)]
         self._aug_known.update({i: n for i, n in enumerate(names) if n})
-        self.augment_read, self.augment_raw = names, raw
+        self.augment_read, self.augment_raw, self.aug_left = names, raw, left
         return names
+
+    def rerollable_cards(self, n):
+        """The cards whose reroll button is live (an encounter can give a card more than one reroll); where the buttons
+        could not be read, a card not rerolled yet. Four rerolls of one card at most: a click that never lands must
+        not hold the choice."""
+        left = self.aug_left or [None] * n
+        return [i for i in range(n) if self.rerolled[i] < 4 and
+                (not self.rerolled[i] if left[i] is None else left[i] > 0)]
 
     def pilot_augment(self, rerollable):
         """Pilot mode: rank the same confirmed card names sent to the model."""
@@ -10133,7 +10883,9 @@ class Player:
         self.log(ev='augment_reroll', stage=stage, options=names, cards=cards, source=src)
         self.brain.plan.augment_reroll = None
         for i in cards:
-            self.rerolled.add(i)             # each card rerolls once, whether or not the click took
+            self.rerolled[i] += 1            # (whether the click took shows on its button at the next read)
+            if self.aug_left and self.aug_left[i]:
+                self.aug_left[i] -= 1
             try:
                 self.inp.click(AUGMENT_REROLL[i])
             except NotForeground:
@@ -10197,7 +10949,9 @@ class Player:
         action_plan = getattr(self, 'round_plan', None)
         planning = getattr(getattr(self, 'phase', None), 'planning', not getattr(action_plan, 'combat', False))
         phase_end = t_start + max(0, scr.timer - 1) if planning and scr.timer is not None else float('inf')
-        deadline = min(t_start + Player.BURST_SECONDS, phase_end)
+        # one roll takes ~2.2 s: cut at BURST_SECONDS, 20 ordered rolls became 1-3 a round, each cut paid with a full
+        # screen read and often a new question (20261231-150943: 108 gold at 4-6 and 70 at 5-7, with floors of 50 and 4)
+        deadline = min(t_start + Player.ROLL_SECONDS, phase_end)
 
         def yield_reason(frame=None):
             if action_plan is not None and getattr(self, 'round_plan', None) is not action_plan:
@@ -10205,9 +10959,9 @@ class Player:
             if time.time() >= deadline:
                 return 'phase_end' if phase_end <= deadline else 'time_slice'
             clock = getattr(getattr(self, 'reader', None), 'read_clock', None)
-            if planning and frame is not None and callable(clock):
+            if frame is not None and callable(clock):
                 stage, timer = clock(frame)
-                if stage and stage != scr.stage or timer is not None and (
+                if stage and stage != scr.stage or planning and timer is not None and (
                         timer <= 1 or scr.timer is not None and timer > scr.timer + 1):
                     return 'phase_end'
             return None
@@ -10305,6 +11059,7 @@ class Player:
             self.overlay.show(bottom_left=self.exec_panel(scr, True))
 
         g, names, raw, frame = shop_now()
+        names = [None if i in scr.offers else n for i, n in enumerate(names)]      # (an offer: the model's own buy only)
         gold = g if g is not None else gold
         if gold is None:
             self.fail_cause = 'roll-down: gold could not be read'
@@ -10884,7 +11639,11 @@ class Player:
         got = self.__dict__.setdefault('_base_got', set())
         # not 1-1: the game opens on the lobby-wide intro view (all eight tacticians on one map), and
         # its ground taken as 'empty' lit 5 bench slots as units for the whole of both games of 2026-10-10
-        if len(got) == 9 or not scr.stage or scr.stage == '1-1':
+        if not scr.stage or scr.stage == '1-1':
+            return
+        if got and scr.stage.startswith('1-') and not getattr(self, '_base_loaded', False):
+            self.relearn_loaded(frame, scr, got)
+        if len(got) == 9:
             return
         later = scr.stage != '1-2'
         if not later and not self.phase.planning:
@@ -10910,6 +11669,8 @@ class Player:
         # read as a free slot)
         ok = [i for i in ok if BN.container_match(BN.slot_crop(fr, i))[1] < BN.CONTAINER
               and float((BN.slot_crop(fr, i)[40:].max(axis=2) < 40).mean()) < BN.OBSCURED]
+        blur = self.__dict__.get('_base_blur', {})      # (relearn_loaded: a slot that held something then)
+        ok = [i for i in ok if i not in blur or not BN.object_on(BN.slot_crop(fr, i), i, blur[i])]
         if later:
             # after 1-2 a slot's picture is taken only once it has looked the same for 2 s: a glow on a free slot
             # (hover, sell flash) outlasts one read (run 20261016-052413 2-6: a glow on slot 1 became its 'empty'
@@ -10928,7 +11689,46 @@ class Player:
         if ok:
             BN.learn_empty(frame, ok)
             got.update(ok)
+            self.__dict__.setdefault('_base_raw', {}).update({i: BN.slot_crop(fr, i) for i in ok})
             self.log(ev='bench_baseline', stage=scr.stage, slots=ok, have=sorted(got))
+
+    def relearn_loaded(self, frame, scr, got):
+        """Stage 1: the empty pictures were taken before the arena's textures had loaded (at 1-2, some 6 s into the
+        game, the bench is one blurred strip; 1-2 s later it is sharp). Once every free
+        slot shows more detail than its picture, all pictures from before are dropped and the free slots taken again.
+        Kept, they never matched the real tile: slots read 'something that is not a unit' from 1-3 on, some to the end
+        of the game (34 of 43 recorded Set 19 games, 1190 prompts)."""
+        from tft_player import bench as BN
+        now = time.time()
+        if not self.phase.planning or not scr.shop_visible or now - getattr(self, '_loaded_at', 0) < 0.5 \
+                or scr.timer is None or scr.timer <= 2:      # (the bars go as the fight starts)
+            return
+        self._loaded_at = now
+        raw = self.__dict__.setdefault('_base_raw', {})
+        bars = B.bar_places(frame, exclude=self.watcher.tac[1])[0]
+        fr = BN._bench_band(frame)
+        crops = {i: BN.slot_crop(fr, i) for i in raw if not bars[i] and not self.on_tactician(i)
+                 and self.roster.at(('bench', i)) is None}
+        crops = {i: c for i, c in crops.items() if float((c[40:].max(axis=2) < 40).mean()) < BN.OBSCURED
+                 and BN.container_match(c)[1] < BN.CONTAINER}
+        # nothing on the tile: an anvil can score under CONTAINER (0.72-0.85 recorded), and learned here it would read
+        # as a free slot for the whole game
+        crops = {i: c for i, c in crops.items() if not BN.object_on(c, i, raw[i])}
+        prev, self._loaded_prev = getattr(self, '_loaded_prev', {}), crops
+        crops = {i: c for i, c in crops.items() if i in prev and cv2.absdiff(c, prev[i]).mean() < 4}
+        if not BN.loaded_since(raw, crops):
+            return
+        BN.learn_empty(frame, list(crops))
+        old = sorted(raw)
+        for i in set(old) - set(crops):
+            BN.empty_refs().pop(i, None)
+            got.discard(i)
+        self._base_loaded = True                 # they load once: later detail is an object or a drag's hex outlines
+        self._base_blur = {i: c for i, c in raw.items() if i not in crops}
+        raw.clear()
+        raw.update(crops)
+        B._HOME_REF[0] = None                    # the scenery beside the bench was blurred too: bench_reference again
+        self.log(ev='bench_baseline_loaded', stage=scr.stage, slots=sorted(crops), dropped=old)
 
     LIT_FOR = 1.5                             # s a slot must stay lit before an unexplained unit counts
 
@@ -11052,8 +11852,11 @@ class Player:
         from tft_player.gamedata import load
 
         data = load()
-        equipped = {data.xp_object_sources[it] for u in self.roster.fielded() if not u.missing for it in u.items
-                    if it in data.xp_object_sources}
+        # the source item seen once, on a unit or on the item bench: what it made stays after its holder is benched,
+        # sold or its icon reads unknown
+        equipped = self.__dict__.setdefault('_xp_sources', set())
+        equipped |= {data.xp_object_sources[it] for held in [self.bench_items or [], *(u.items for u in self.roster.units)]
+                     for it in held if it in data.xp_object_sources}
         tracked = {u.loc[1]: u for u in self.roster.bench()}
         known = {u.name for u in tracked.values() if u.name in data.xp_objects}
         names = equipped | known
@@ -11063,8 +11866,15 @@ class Player:
                  and (i not in tracked or tracked[i].name in (names | {None}))]
         payouts = self.reader.bench_xp_payouts(frame, slots)
         seen = {}
+        # a new object's badge must be read twice in a row, 0.5 s apart: the light on our tactician's bubble was read as
+        # a "1" for one frame (Set 19 benchmark, astra-5 4-6 and 5-3: an XP object recorded on an empty slot, four sells
+        # of nothing, the slot kept busy to the end of the game). All 9 real ones stood still
+        first = self.__dict__.setdefault('_xp_first', {})
+        for slot in [s for s in first if payouts.get(s) != first[s][0]]:
+            del first[slot]
         for slot, payout in payouts.items():
-            matches = [name for name in names if data.xp_objects[name][0] == payout]
+            # the objects stack on one tile under one badge, their sum (Set 19's meeps: 1, 2, 3, 8 seen)
+            matches = [name for name in names if payout % data.xp_objects[name][0] == 0]
             if len(matches) != 1:
                 continue
             name = matches[0]
@@ -11073,12 +11883,15 @@ class Player:
                 continue
             # An equipped source and a matching in-game XP badge establish a reward arrival.
             if unit is None or unit.name is None:
+                if time.time() - first.setdefault(slot, (payout, time.time()))[1] < 0.5:
+                    continue
                 unit = unit or Owned(None, loc=('bench', slot))
                 unit.name, unit.items_read = name, True
                 if self.roster.at(unit.loc) is None:
                     self.roster.add(unit)
                 self.log(ev='xp_object_arrived', stage=scr.stage, slot=slot, name=name, xp=payout, unit=unit.id)
                 self.news_event('unit_arrived', scr.stage, f'{name} (unit {unit.id}) at bench slot {slot}. Sell for {payout} XP.')
+            unit.xp = payout
             seen[slot] = unit
         return seen
 
@@ -11212,6 +12025,7 @@ class Player:
                     pend.pop(u.id, None)
                     if star == u.star:
                         u.badge_star = None
+                        self.__dict__.get('_rise_rounds', {}).pop((u.id, star + 1), None)
                 continue
             prev = pend.get(u.id)
             if prev is None or prev[0] != star:
@@ -11231,8 +12045,16 @@ class Player:
                 copies = [x for x in self.roster.units if x is not u and (x.name is None or
                                                                          (x.name == u.name and x.star == u.star))
                           and (x.missing or x.loc not in visible)]
-                if len(copies) < 2:
-                    self.log(ev='star_rise_ignored', stage=scr.stage, unit=repr(u), read=star, copies=len(copies))
+                unlocated = self.roster.unlocated_copies(u.name, u.star, stage=scr.stage) if u.name else []
+                # the same higher badge read in two different rounds is the unit's star, whatever copies we counted: they
+                # merged unseen (20261231-164115: Olaf's 2-star badge was read 31 times from 3-3 to 5-5 and refused
+                # each time; the model rolled for an "Olaf 2-star" that stood on its board, and finished 6th)
+                rounds = self.__dict__.setdefault('_rise_rounds', {}).setdefault((u.id, star), set())
+                if scr.stage and u.name:
+                    rounds.add(scr.stage)
+                if len(copies) + len(unlocated) < 2 and len(rounds) < 2:
+                    self.log(ev='star_rise_ignored', stage=scr.stage, unit=repr(u), read=star,
+                             copies=len(copies) + len(unlocated))
                     # the state says what the screen shows until the panel settles it (game 80 5-5: Brambleback's
                     # 2-star badge read 3 times, the panel read only at 5-6; the state said 1-star, and a fourth copy
                     # was bought)
@@ -11254,6 +12076,8 @@ class Player:
                     self.log(ev='star_drop_check', stage=scr.stage, unit=repr(u), read=star)
                 continue
             old, gone = self.roster.set_star(u, star, visible)
+            if star > old and u.name:
+                self.__dict__.get('_purchase_merges', {}).pop(u.name, None)
             u.badge_star = None
             self.log(ev='star_corrected', stage=scr.stage, unit=repr(u), was=old, now=star,
                      used=[repr(x) for x in gone])
@@ -11384,6 +12208,7 @@ class Player:
         if u is None:
             u = Owned(name, stars or 1, loc, ours=True)
             self.roster.add(u)
+            self.roster.claim_unlocated(name, 3 ** (u.star - 1))
         u.loc, u.missing, u.unverified = loc, None, None
         if by_game:
             u.auto_placed = True
@@ -11424,7 +12249,9 @@ class Player:
         dark = lambda u: lights[u.loc[1]] is False and prev[u.loc[1]] is False
         unread = lambda u: lights[u.loc[1]] is None and prev[u.loc[1]] is None
         gone = [u for u in bench if dark(u)]
-        free = [('board', r, c) for r in range(4) for c in range(7) if self.roster.at(('board', r, c)) is None]
+        held = self.held_hexes()
+        free = [('board', r, c) for r in range(4) for c in range(7) if self.roster.at(('board', r, c)) is None
+                and (r, c) not in held]
         cap = self.team_cap(scr) or 0
         room = max(0, cap - self.roster.slots_used())
         barred = {l for _, l in B.bar_places(frame, exclude=self.watcher.tac[1])[2] if l[0] == 'board'}
@@ -11483,6 +12310,51 @@ class Player:
         self.news_event('game_moved_unit', scr.stage, f'the game fielded units from the bench at combat start (empty '
                         f'board slots): {"; ".join(moves)}.')
 
+    def autofill_by_rule(self, scr):
+        """An empty team slot at the start of a fight: the game fields the leftmost bench unit on the first free hex. That
+        is recorded at once, from the records: in a fight away, or after a late buy, the slot is never seen going dark (live
+        test 2027-01-01: 3 of 3 missed, each found by a read in the next planning phase; while one was missed, no new unit
+        on the bench was recorded either). Set 19 benchmark and test games: the rule held in all 21 fights with a later look.
+        -> True when recorded; False: left to what the bench shows (check_autofill)."""
+        r = self.roster
+        room = (self.team_cap(scr) or 0) - r.slots_used()
+        extra = getattr(self, '_bars_unexplained', None)     # a unit the records lack stands on the board: no space is sure
+        if extra and extra[0] == scr.stage and extra[1]:
+            return False
+        # a late buy whose slot was not seen landed in the first free one. Three of a kind are merging: which slot empties
+        # is not known then, so no unit is named (live test 2027-01-01 3-1: Gnar on slot 0 was passed over for an old
+        # purchase counted as his third copy, and Ziggs was recorded; only this phase's buys count)
+        late = [b for b in r.unlocated_buys if b.buy_stage == scr.stage]
+        have = Counter((u.name, u.star) for u in [*r.units, *late] if u.name and not u.missing)
+        bench = sorted((u for u in r.bench() if not u.bench_only and not u.missing), key=lambda u: u.loc[1])
+        if room <= 0 or not bench or any(u.slots != 1 or u.name is None or have[(u.name, u.star)] >= 3 for u in bench[:room]):
+            return False
+        if late and min(r.free_bench() or [9]) < bench[:room][-1].loc[1]:
+            return False                                    # the buy itself may be one of those the game took
+        held = self.held_hexes()
+        free = [('board', *h) for h in B.ALL_HEXES if r.at(('board', *h)) is None and h not in held]
+        moves = []
+        for u, loc in zip(bench[:room], free):
+            moves.append(f'{u.name} (unit {u.id}) bench slot {u.loc[1]} -> hex {loc[1:]}')
+            self._autofill_from = {**getattr(self, '_autofill_from', {}), u.id: (scr.stage, u.loc)}
+            u.loc, u.auto_placed, u.auto_fill_home = UNPLACED_BOARD, True, loc     # on its hex once its bar is seen there
+        self._autofill_stage, self._autofill_pending = scr.stage, None
+        self.log(ev='auto_fill', stage=scr.stage, units=moves, how='rule')
+        print(f'{scr.stage}: the game fielded {"; ".join(moves)} (by its rule)')
+        self.news_event('game_moved_unit', scr.stage, f'the game fielded units from the bench at combat start (empty '
+                        f'board slots): {"; ".join(moves)}.')
+        return True
+
+    def undo_autofill(self, board_seen, bench_seen):
+        """Planning, the bars are back: a unit the rule put on the board whose hex shows none, while its old bench slot
+        shows a unit nobody else explains, never left the bench."""
+        for u in self.roster.board():
+            stage, old = getattr(self, '_autofill_from', {}).get(u.id, (None, None))
+            if (old and u.loc == UNPLACED_BOARD and u.auto_fill_home[1:] not in board_seen and bench_seen[old[1]]
+                    and self.roster.at(old) is None):
+                u.loc, u.auto_placed = old, False
+                self.log(ev='auto_fill_undone', stage=self.phase.stage, unit=repr(u), fight=stage)
+
     def recover_autofill(self, frame, scr):
         """Recover an auto-fill from the home board and the original bench slots."""
         from tft_player import bench as BN
@@ -11491,7 +12363,7 @@ class Player:
             self._autofill_pending = None
         bench_bars, board_bars = B.occupancy(frame, exclude=self.watcher.tac[1])
         home = {u.loc[1:] for u in self.roster.board()}
-        free = [h for h in B.ALL_HEXES if h not in home]
+        free = [h for h in B.ALL_HEXES if h not in home and h not in self.held_hexes()]
         new = board_bars - home
         if not home <= board_bars:
             return
@@ -11563,16 +12435,18 @@ class Player:
         """Track a confirmed shop event while its landing or upgrade is observed."""
         if REPLAY:
             return self.roster.bought(name)
-        copies = [u for u in self.roster.copies(name) if u.info and not u.unverified]
+        located = [u for u in self.roster.copies(name) if u.info and not u.unverified]
+        unlocated = self.roster.unlocated_copies(name, 1, stage=scr.stage)
+        copies = located + unlocated
         receipt = Owned(name, 1, ('purchase',), ours=True)
         receipt.bought_at, receipt.buy_stage = time.time(), scr.stage
         receipt.shop = getattr(self, '_buy_ack_shop', None)
         # A fighting copy can merge on return. Keep the purchase tied to the copies we held at the click.
         pending = self.__dict__.setdefault('_purchase_merges', {})
-        if len(copies) == 2 and name not in pending:
+        if len(copies) >= 2 and name not in pending:
             twos = [u for u in self.roster.copies(name, 2) if not u.unverified]
             receipt.cascade = twos if len(twos) == 2 else []
-            pending[name] = (*copies, receipt)
+            pending[name] = (copies[0], copies[1], receipt)
         self._unlocated_purchase = (scr.stage, before, receipt)
         end, last = time.time() + 1.5, None
         while (before is not None or name in pending) and time.time() < end:
@@ -11586,9 +12460,9 @@ class Player:
                 if placed is not None:
                     return placed
                 break
+        self.roster.add_unlocated(receipt)
         self.log(ev='buy_landing_unseen', stage=scr.stage, unit=name, purchase=receipt.id,
-                 merge_pending=name in pending)
-        receipt.pending_buy = self.roster.buy_unconfirmed(name)
+                 merge_pending=name in pending, unlocated=len(unlocated) + 1)
         return None
 
     @staticmethod
@@ -11605,7 +12479,8 @@ class Player:
 
     @staticmethod
     def observed_merge(group, star, kinds, badges, board_home, landing_loc):
-        survivors = [u.loc for u in group if badges.get(u.loc) == star and (board_home or not u.on_board)]
+        survivors = [u.loc for u in group if u.loc != ('purchase',) and badges.get(u.loc) == star
+                     and (board_home or not u.on_board)]
         if landing_loc is not None and badges.get(landing_loc) == star:
             survivors.append(landing_loc)
         if len(survivors) != 1:
@@ -11613,11 +12488,12 @@ class Player:
         survivor = survivors[0]
         # An unread slot is no proof of consumption. Board bars only refer to our hexes at home in planning.
         if any((not board_home or u.loc in badges) if u.loc[0] == 'board' else kinds[u.loc[1]] != 'empty'
-               for u in group if u.loc != survivor):
+               for u in group if u.loc != survivor and u.loc != ('purchase',)):
             return None
         return survivor
 
     def observe_purchases(self, frame, scr):
+        self.roster.prune_unlocated(scr.stage)
         pending = getattr(self, '_purchase_merges', {})
         landing = getattr(self, '_unlocated_purchase', None)
         if landing:
@@ -11633,10 +12509,18 @@ class Player:
         for u in self.roster.units:
             if u.name and not u.bench_only and not (u.missing or u.unverified or u.loc == UNPLACED_BOARD) and u.star < 3:
                 groups.setdefault((u.name, u.star), []).append(u)
-        merges = [(star + 1, copies, None) for (_, star), copies in groups.items() if len(copies) == 3]
+        for r in self.roster.unlocated_buys:
+            if r.name and not r.bench_only and (r.name, r.star) in groups:
+                groups[(r.name, r.star)].append(r)
+        merges = [(star + 1, copies[:3], None) for (_, star), copies in groups.items() if len(copies) >= 3]
+        # (a copy that only looks different can be the merged unit itself: live game 2, 3-6 - K'Sante's look changed during
+        # the purchase, the merge was given up, and three more copies were bought for a K'Sante who was 2-star already)
+        valid_copy = lambda u: ((u in self.roster.units
+                                 and (not u.unverified or str(u.unverified).startswith('looks different')))
+                                or (u.loc == ('purchase',) and u in self.roster.unlocated_buys))
         for name, (first, second, receipt) in list(pending.items()):
             if (scr.stage not in (receipt.buy_stage, Phase.next_stage(receipt.buy_stage))
-                    or any(u not in self.roster.units or u.unverified for u in (first, second))):
+                    or any(not valid_copy(u) for u in (first, second))):
                 del pending[name]
                 self.log(ev='merge_unresolved', stage=scr.stage, unit=name, purchase=receipt.id)
             elif all(u.loc != UNPLACED_BOARD for u in (first, second)) and any(u.star == 1 for u in (first, second)):
@@ -11659,7 +12543,7 @@ class Player:
         self._purchase_landing_seen = None
         loc = self.observed_landing(landing[1][0], kinds) if landing and landing[1] else None
         for star, copies, receipt in merges:
-            if any(u not in self.roster.units for u in copies):
+            if any(not valid_copy(u) for u in copies):
                 continue
             bought_loc = loc if receipt is not None and landing and landing[2] is receipt else None
             survivor = self.observed_merge(copies, star, kinds, badges, board_home, bought_loc)
@@ -11679,6 +12563,8 @@ class Player:
                 if landing and landing[2] is receipt:
                     self._unlocated_purchase = landing = None
                 self.clear_pending_buy(receipt)
+            else:
+                pending.pop(keep.name, None)
         if not landing or loc is None or badges.get(loc) not in (None, 1):
             return
         _, (_, old_badges), receipt = landing
@@ -11686,7 +12572,8 @@ class Player:
             copies = pending[receipt.name][:2]
             # A first badge on the board or a vanished copy can be the start of an upgrade in this same frame.
             if ((not board_home and any(u.on_board for u in copies))
-                    or any(badges.get(u.loc) != 1 or old_badges.get(u.loc) != 1 for u in copies)):
+                    or any(u.loc != ('purchase',) and (badges.get(u.loc) != 1 or old_badges.get(u.loc) != 1)
+                           for u in copies)):
                 return
         key = (receipt.id, loc)
         self._purchase_landing_seen = key
@@ -11703,6 +12590,8 @@ class Player:
         other = self.roster.at(loc)
         if other is not None:
             other.missing = f'its bench slot {loc[1]} was empty before a confirmed purchase'
+        if receipt in self.roster.unlocated_buys:
+            self.roster.unlocated_buys.remove(receipt)
         receipt.loc = receipt.bought_loc = loc
         receipt.sure = True
         self.roster.add(receipt)
@@ -11814,6 +12703,48 @@ class Player:
         self.fail_cause = 'named shop card acquisition was not verified'
         return False
 
+    def buy_offer(self, a, scr, offer):
+        """A champion card at another price than one copy's. The other cards can leave with the purchase (a shop of which
+        only one may be bought), so the gold confirms it: the printed price gone on two reads. The unit is not recorded
+        as a 1-star copy: like any arrival it is read off its panel where it lands."""
+        got = self.cap.read()
+        gold0, names, _ = self.reader.read_shop(got[0]) if got else (None, [None] * 5, [])
+        if gold0 is None or names[a.arg] != offer.name or gold0 < offer.price:
+            self.fail_cause = (f'purchase refused: {offer.name} at {offer.price} gold is not in that slot now, or the gold '
+                               f'({gold0}) does not pay it')
+            return False
+        self.inp.click(B.SHOP_CLICK[a.arg])
+        end, same = time.time() + 2.0, 0
+        while time.time() < end:
+            got = self.cap.read()
+            same = same + 1 if got and self.reader.read_shop(got[0])[0] == gold0 - offer.price else 0
+            if same >= 2:
+                self.log(ev='offer_bought', stage=scr.stage, unit=offer.name, star=offer.star, price=offer.price,
+                         gold_before=gold0)
+                return True
+        Player.buy_refusal(self, scr)
+        return False
+
+    def offers_seen(self, scr, frame):
+        """The shop shows champion cards at other prices than one copy's: a plan written without them stops spending and
+        the model is asked again, once a phase (run 20261216-032050 4-2: the plan written a round earlier put 52 of 96 gold
+        into XP with five 2-star 4-costs at 12 gold on screen). -> True while they were read only once."""
+        now = (scr.stage, tuple(sorted(scr.offers.items())))
+        was, self._offers_now = getattr(self, '_offers_now', None), now
+        if not scr.offers or scr.stage in (getattr(self, '_offers_shown', None), getattr(self, '_offers_told', None)):
+            return False
+        if was != now:
+            return was is None or was[0] != scr.stage or not was[1]      # (a flickering read holds nothing up)
+        self._offers_told = scr.stage
+        what = 'the shop shows cards at special prices: ' + ', '.join(
+            f'{o.name}{f" {o.star}-star" if o.star > 1 else ""} {o.price}g' for o in scr.offers.values())
+        if self.plan_pending or self.round_plan is None or scr.timer is not None and scr.timer <= 4:
+            self.news_event('game_change', scr.stage, what)
+        else:
+            self.log(ev='offers', stage=scr.stage, what=what)
+            self.request_plan(scr, frame, 'update', what, interrupt=True)
+        return False
+
     def execute(self, a: Action, scr) -> bool:
         action_plan = getattr(self, 'round_plan', None)
         sale_read_required = False
@@ -11827,7 +12758,7 @@ class Player:
             from tft_player.gamedata import load
             reward = load().xp_objects.get(a.arg.name)
             if reward and a.arg.loc[0] == 'bench':
-                return self.sell_xp_object(a.arg, scr, reward[0])
+                return self.sell_xp_object(a.arg, scr, getattr(a.arg, 'xp', None) or reward[0])
             self.fail_cause = 'this collection card is retained'
             return False
         if a.kind == 'sell' and not a.arg.on_board:
@@ -11863,6 +12794,8 @@ class Player:
             if not name:
                 self.fail_cause = 'purchase refused: the card name was not read'
                 return False
+            if a.arg in scr.offers and not card and not REPLAY:
+                return self.buy_offer(a, scr, scr.offers[a.arg])
             gold0 = scr.gold
             more = getattr(a, 'more', None) if name else None
             if more:
@@ -12040,6 +12973,19 @@ class Player:
                     self._repair_pending, self.deferred = True, True
                     self.fail_cause = self.need_survey + ' - its place is being read before another drag'
                     return False
+                if got is not None and src[0] == 'bench' and dst[0] == 'board' and not self.on_tactician(src[1]):
+                    from tft_player import bench as BN
+                    bars0 = B.occupancy(got[0], exclude=self.watcher.tac[1])[0]
+                    if not bars0[src[1]] and BN.classify(got[0], bars0)[src[1]]['kind'] == 'empty':
+                        # an empty slot drags nothing, and its being empty afterwards was taken for a move (live test
+                        # 2027-01-01 3-2: Gnar on slot 0 had merged; "fielded" at (1, 1), where nobody stood)
+                        unit.unverified = f'not seen on bench slot {src[1]} where it is tracked: to be read'
+                        self.reread = getattr(self, 'reread', set()) | {unit.id}
+                        self.need_survey = f'no unit is seen on bench slot {src[1]}, where {unit} is tracked'
+                        self.survey_places = (self.need_survey, [src])
+                        self._repair_pending, self.deferred = True, True
+                        self.fail_cause = self.need_survey + ' - its place is being read before another drag'
+                        return False
             cap = self.team_cap(scr)
             if src[0] == 'bench' and dst[0] == 'board' and self.roster.at(dst) is None and cap:
                 got = look or self.cap.read()
@@ -12057,6 +13003,22 @@ class Player:
                 if n_board + unit.slots > cap:
                     # the board is full (run 152203: two untracked Varus held slots): a drop on an empty
                     # hex is refused, so say so instead of dragging
+                    places = {u.loc[1:] for u in self.roster.board() if not u.missing}
+                    extra = sorted(h for h in bars if h not in places)
+                    asked = self.__dict__.setdefault('_full_reads', set())
+                    if (n_board > self.roster.slots_used() and extra and (scr.stage, tuple(extra)) not in asked
+                            and (scr.timer is None or scr.timer > 2) and not REPLAY):
+                        # a unit the records lack stands on a hex we can name - often a bench unit the game fielded
+                        # itself at the start of a fight (Set 19 benchmark: the same refused drag was repeated, and the
+                        # lineup stayed wrong until an idle board check). Its panel is read now, before anything else
+                        # is dragged, and the lineup is chosen again on the corrected records
+                        asked.add((scr.stage, tuple(extra)))
+                        self.need_survey = f'{n_board} units on the board, {self.roster.slots_used()} in the records'
+                        self.survey_places = (self.need_survey, [('board', *h) for h in extra])
+                        self._repair_pending, self.deferred = True, True
+                        self.fail_cause = (f'the board is full and holds a unit the records lack at '
+                                           f'{", ".join(map(str, extra))} - it is being read before another drag')
+                        return False
                     if n_board > self.roster.slots_used():
                         # more on screen than in the records: a unit they lost stands on the board (run 20261020-110532
                         # 4-2: Yorick, fielded by the game unrecorded, had Sentinel refused three times) - a board check
@@ -12127,6 +13089,17 @@ class Player:
                 self.landing_note = None
                 return False                     # roster unchanged: it still matches the screen
             self.roster.moved(unit, dst)
+            return True
+        if a.kind == 'place':
+            if scr.timer is not None and scr.timer <= 1:
+                self.fail_cause = 'queued for the next planning phase (the board locks at combat start)'
+                self.deferred = True
+                return False
+            for h in (a.arg[0].hex, a.arg[1]):       # our tactician on it takes the drag: walked off first, as for a unit
+                self.tactician_off(loc_point(('board', *h))[:2])
+            return self.place_object(*a.arg)
+        if a.kind == 'control':
+            self.controls.start(a.arg, scr)      # worked by the next ticks (trait_controls.tick)
             return True
         if a.kind == 'lock':
             self.inp.click(B.SHOP_LOCK)          # the shop's padlock (shop_lock_action)
@@ -12268,7 +13241,7 @@ class Player:
                 point = Player.drop_point(self, unit, own, scr.stage)[0] if own is not None else None
             else:
                 point = self.unit_point(unit.loc, bars) if bars is not None else None
-            inp.drag(slot_point(slot), point or loc_point(unit.loc))
+            inp.drag(slot_point(slot), point or loc_point(unit.loc), hold=ITEM_HOLD)
             # a tool on its last use leaves the item bench and the items after it move up a slot (game 77 3-3 and 4-1:
             # the Remover on Mama Beak worked - Titan's Resolve back, the Remover gone, one slot more filled, not two -
             # and was taken for a miss five times; each retry dragged the item now in its slot, Titan's back onto Mama
@@ -12313,7 +13286,8 @@ class Player:
             fight = getattr(getattr(self, 'phase', None), 'planning', True) is False
             # in a fight XP runs when the gold after it stays at 50 or more: it loses no interest (the owner, game 74
             # x25.4 - the planner hands such a step out, and this hold refused it: game 75 3-5, 3 XP buys at 65 gold)
-            rich = fight and gold0 is not None and gold0 - 4 * n >= 50
+            cost = economy.NOW.xp_cost
+            rich = fight and gold0 is not None and gold0 - cost * n >= economy.cap_gold()
             if (fight and not rich) or (not fight and scr.timer is not None and scr.timer <= 5):
                 a.landed = 0
                 self.deferred = True
@@ -12326,27 +13300,25 @@ class Player:
             # the HUD shows the result a few frames later - sometimes later than 0.25 s (run 20261015-003101 3-1:
             # 27 -> 27 read, 23 a moment later, and the 'missed' press was bought again): read until the gold shows
             # all n presses, or stops changing, up to 1.2 s
-            gold1, end, prev = None, time.time() + 1.2, None
-            while time.time() < end:
-                got = self.cap.read()            # (the next frame: its wait is the pace, no sleep)
-                g = self.reader.read_shop(got[0])[0] if got else None
-                if g is not None:
-                    gold1 = g
-                    if gold0 is None or gold0 - g >= 4 * n or (g == prev and gold0 - g > 0):
-                        break
-                    prev = g
+            hud = self.settled_xp(scr, n, gold0)
+            gold1 = hud[0] if hud else None
             if gold1 is None and gold0 is not None:
                 gold1 = self.level_unread_check(scr, n, gold0)
             if gold0 is not None and gold1 is not None:
-                a.landed = max(0, min(n, round((gold0 - gold1) / 4)))
+                a.landed = max(0, min(n, round((gold0 - gold1) / cost)))
             else:
                 a.landed = n                     # unread: the next state shows the level anyway
             if a.landed < n:
                 self.fail_cause = f'{n - a.landed} of {n} XP buys did not land (gold {gold0} -> {gold1})'
-            self.note_xp_per_buy(scr, a.landed)
-            if gold0 is not None and gold1 is not None and a.landed:
-                self.confirm_level_buys(scr, a.landed)
+            if hud and gold0 is not None and a.landed:
+                if a.landed == n and gold0 - gold1 == cost * n:
+                    self.note_xp_per_buy(scr, a.landed, hud)
+                self.confirm_level_buys(scr, a.landed, hud)
             return a.landed > 0
+        if a.kind in ('roll', 'rolldown') and scr.offers and scr.reroll_off:
+            self.fail_cause = ('the Reroll button is greyed out while the shop shows cards at special prices: the game '
+                               'takes no reroll now')
+            return False
         if a.kind == 'rolldown':
             return self.run_rolldown(a.arg, scr)
         if a.kind == 'roll':
@@ -12391,7 +13363,14 @@ class Player:
                 continue
             last = got[1]
             sig = self.reader.shop_sig(got[0])
-            gone = changed(sig[i], sig0[i]) and not any(changed(sig[j], sig0[j]) for j in range(5) if j != i)
+            # other cards also brighten or dim as the gold drops and the unit's traits light up: every one of the 10
+            # "failed" buys of 2027-01-01 had landed. The empty slot itself is the proof, unless the whole shop is
+            # empty (covered or being redrawn). Always asked for: a refused click leaves the card lit under the cursor,
+            # which changed its strip alone - live test 2027-01-01 2-6: one Gnar "bought" 8 times with a full bench, gold
+            # unchanged, each a unit in the records we did not own
+            gone = changed(sig[i], sig0[i]) and slot_empty(got[0], i) and (
+                not any(changed(sig[j], sig0[j]) for j in range(5) if j != i)
+                or not all(slot_empty(got[0], j) for j in range(5) if j != i))
             streak = streak + 1 if gone else 0
             if streak >= 2:
                 self._buy_ack_shop = sig
@@ -12481,7 +13460,34 @@ class Player:
             self.deferred = True
             return False
         before = self.reader.read(got[0])
-        if not before.xp or self.reader.bench_xp_payouts(got[0], [slot]).get(slot) != payout:
+        payout = self.reader.bench_xp_payouts(got[0], [slot]).get(slot)      # the stack can have grown since
+        end = time.time() + 0.8
+        while (not payout or not before.xp) and time.time() < end and not REPLAY:      # covered for a moment
+            time.sleep(0.06)
+            got = self.cap.read() or got
+            if not self.bench_at_home(got[0])[0] or not self.bench_sale_open(got[0], scr.stage):
+                self.deferred = True
+                return False
+            before = self.reader.read(got[0]) if not before.xp else before
+            payout = payout or self.reader.bench_xp_payouts(got[0], [slot]).get(slot)
+        if not payout and before.xp and not REPLAY:
+            # nothing with an XP badge stands there: the record is dropped (a badge seen again brings it back), so its
+            # slot is free and no plan sells it again
+            if unit in self.roster.units:
+                self.roster.units.remove(unit)
+            self.log(ev='xp_object_gone', stage=scr.stage, unit=unit.id, slot=slot)
+            self.fail_cause = f'no XP object stands on bench slot {slot}: its record is removed'
+            return False
+        if payout:
+            # one still in the air cannot be sold (patch 19.1): the badge must stand still first
+            time.sleep(0.4)
+            got = self.cap.read()
+            if (not got or not self.bench_at_home(got[0])[0] or not self.bench_sale_open(got[0], scr.stage)
+                    or B.bar_places(got[0], exclude=self.watcher.tac[1])[0][slot]       # a champion stands there
+                    or self.reader.bench_xp_payouts(got[0], [slot]).get(slot) != payout):
+                self.deferred = True
+                return False
+        if not before.xp or not payout:
             self.fail_cause = 'the XP reward or the XP total could not be verified'
             return False
         self.sell_key(loc_point(unit.loc))
@@ -12491,16 +13497,25 @@ class Player:
             if not got:
                 continue
             frame = got[0]
-            if not self.bench_at_home(frame)[0] or self.reader.bench_xp_payouts(frame, [slot]):
+            if not self.bench_at_home(frame)[0]:
+                continue
+            left = self.reader.bench_xp_payouts(frame, [slot]).get(slot, 0)
+            if left >= payout:
                 continue
             after = self.reader.read(frame)
             if after.stage != before.stage or not after.xp:
                 continue
             delta = (after.xp[0] - before.xp[0] if after.level == before.level else
                      before.xp[1] - before.xp[0] + after.xp[0] if after.level == (before.level or 0) + 1 else None)
-            if delta == payout:
-                self.roster.sold(unit)
-                self.log(ev='xp_object_sold', stage=scr.stage, name=unit.name, unit=unit.id, slot=slot, xp=payout)
+            if after.level and before.level and after.level > before.level + 1:
+                delta = payout - left                # two levels at once: only this sale can have done it
+            # nothing else gives XP between two reads of one round; one more can have landed since the key press
+            if delta and 0 < delta <= payout:
+                if left:
+                    unit.xp = left               # a part of the stack went: the rest is still there to sell
+                else:
+                    self.roster.sold(unit)
+                self.log(ev='xp_object_sold', stage=scr.stage, name=unit.name, unit=unit.id, slot=slot, xp=delta, left=left)
                 return True
         self.fail_cause = 'the XP reward sale was not verified'
         return False
@@ -12536,8 +13551,8 @@ class Player:
 
     @staticmethod
     def completed_items(items):
-        from tft_player.items import RECIPES
-        return sorted(i for i in items or [] if i in RECIPES or str(i).startswith('Radiant '))
+        from tft_player.items import RECIPES, ordinary
+        return sorted(i for i in items or [] if ordinary(i) in RECIPES)
 
     @staticmethod
     def holds_completed(u):
@@ -12576,19 +13591,21 @@ class Player:
         corrected = getattr(u, 'loss_corrected', None) == (u.name, u.star, tuple(u.items))
         if corrected:
             expected_items = tuple(u.items)
+        from tft_player.items import ordinary
+        same = lambda its: Counter(ordinary(i) for i in its)         # Radiant or not: the same item
         mismatch = bool(name and (
             (renamed and (meant[0] is not None or completed) and not corrected)
             or ((expected_name is not None or completed) and name != expected_name)
             or (stars and expected_star and stars != expected_star)
             or (isinstance(items, list) and Player.completed_items(items) and 'unknown' not in items
-                and Player.completed_items(items) != Player.completed_items(expected_items))))
+                and same(Player.completed_items(items)) != same(Player.completed_items(expected_items)))))
         # the panel's name and stars are the unit's and every item it names is one of the record's: an icon read as
         # "unknown" is an icon our banks lack, not another unit (game 78: Caitlyn's sale held at every try from 3-6 to
         # 5-3 - her Hand of Justice always read "unknown" - two completed items idle on the bench for nine rounds)
         known = [i for i in items if i and i != 'unknown'] if isinstance(items, list) else []
         confirmed = (bool(name) and name == expected_name and (not stars or not expected_star or stars == expected_star)
                      and isinstance(items, list) and len(items) == len(expected_items)
-                     and not (Counter(known) - Counter(expected_items)))
+                     and not (same(known) - same(expected_items)))
         unread = name is None or (completed and isinstance(items, list) and 'unknown' in items and not confirmed)
         if unread or mismatch:
             after = self.cap.read()
@@ -12771,12 +13788,15 @@ class Player:
             time.sleep(0.08)
             return 'swap'
         end = time.time() + timeout
-        streak = 0                       # a bar can blink out for one frame: need two in a row
+        streak = looks = 0               # a bar can blink out for one frame: need two in a row
         others_benched = any(u.loc[0] == 'bench' and u.loc != src for u in self.roster.units if not u.missing)
-        while time.time() < end:
+        # at least four looks, 2 s at most: on a loaded PC 0.7 s were one or two (live game 1, 2-7: Taric stood on his
+        # new slot, "did not move", and two sells pressed E on the empty one)
+        while time.time() < end or looks < 4 and time.time() < end + 1.3:
             got = self.cap.read()                # (the next frame: its wait is the pace, no sleep)
             if got is None:
                 continue
+            looks += 1
             bench, board = B.occupancy(got[0], exclude=self.watcher.tac[1])
             lights = None
             if dst[0] == 'bench' and others_benched and not any(bench):

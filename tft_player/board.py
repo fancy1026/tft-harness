@@ -55,8 +55,10 @@ BUY_XP = (445, 960)
 REROLL = (445, 1040)
 # the shop's lock: the padlock in the box at the shop frame's right end (the owner, game 79 4-6, x30.6: "it should lock
 # the shop, using the right button on the shop frame"), and the box it is read in (data/hud/shop_unlocked.png: open)
-SHOP_LOCK = (1422, 902)
-LOCK_BOX = (1391, 886, 1453, 918)
+# Unshifted like the rest of the bottom HUD (screen.set_hud_dx moves both): (1422, 902) was the padlock while the row stood
+# 108 px left (TFT 16.21); in Set 19 that point is the button that opens the champion unlocks
+SHOP_LOCK = (1526, 902)
+LOCK_BOX = (1495, 886, 1557, 918)
 # where to drop a unit to sell it: the shop panel
 SELL_DROP = (960, 1000)
 

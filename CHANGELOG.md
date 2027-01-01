@@ -1,5 +1,14 @@
 # Changelog
 
+## v0.5.0 - Coach Mode - 2027-01-02
+
+- **Coach Mode.** You play and the AI advises on screen, or the AI plays. F7 switches at any time during the game; F8 turns
+  everything off.
+- **Carousel champions.** The AI now sees which champion holds which item and chooses the pair. Tested on recordings, not
+  yet in a live game.
+- **Set 19, patch 19.2.** New data, and the AI can use the set's special controls: the Illbeats mixer, the True Damage record,
+  Beach Pop instruments and the Manager spotlight. It also sees your progress towards locked champions.
+
 ## v0.4.0 - the game client in Chinese - 2026-12-12
 
 The harness plays with the TFT client in English or in Simplified Chinese (on the Oceania servers the client's
