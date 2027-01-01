@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 718" width="1200" height="718" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Helvetica Neue', Helvetica, Arial, sans-serif">
 <title>TFT harness pipeline</title>
-<desc>A fixed harness reads the game from pixels, tracks units and executes actions every tick. The model under test is asked as needed with state text plus a screenshot and returns a plan; the plan for the next round is written during the fight, so the next planning phase starts executing at once.</desc>
+<desc>A fixed harness reads the game from pixels, tracks units and executes actions every tick. The model under test is asked as needed with the game state as text and returns a plan; the plan for the next round is written during the fight, so the next planning phase starts executing at once.</desc>
 <style>
   .h1 { font-size: 17px; font-weight: 700; fill: #1f2328; }
   .bt { font-size: 14.5px; font-weight: 700; fill: #1f2328; }
@@ -113,7 +113,7 @@
 <text x="454" y="190" class="b">trait-panel cross-check</text>
 <rect x="646" y="104" width="184" height="118" rx="8" fill="#fdf2e5" stroke="#e3a15c" stroke-width="1.4"/>
 <text x="662" y="129" class="bt">Model interface</text>
-<text x="662" y="152" class="b">state text + screenshot</text>
+<text x="662" y="152" class="b">game state as text</text>
 <text x="662" y="171" class="b">+ what the last plan</text>
 <text x="662" y="190" class="b">failed to do → prompt</text>
 <text x="662" y="209" class="b">JSON reply → plan</text>
@@ -136,11 +136,11 @@
 <rect x="1052" y="71" width="112" height="21" rx="10.5" fill="none" stroke="#cf6f12" stroke-width="1.2"/>
 <text x="1108" y="85.5" class="xs" text-anchor="middle" style="fill:#cf6f12;font-weight:600">model under test</text>
 <text x="916" y="114" class="xs" font-weight="700">Input</text>
-<text x="969" y="114" style="font-size:12.5px;fill:#1f2328">state text + screenshot</text>
+<text x="969" y="114" style="font-size:12.5px;fill:#1f2328">game state as text</text>
 <text x="916" y="133" class="xs" font-weight="700">Output</text>
 <text x="969" y="133" style="font-size:12.5px;fill:#1f2328">structured JSON plan + reasons</text>
 <text x="916" y="152" class="xs" font-weight="700">Memory</text>
-<text x="969" y="152" style="font-size:12.5px;fill:#1f2328">one conversation per stage</text>
+<text x="969" y="152" style="font-size:12.5px;fill:#1f2328">new conversation at 4-3</text>
 <text x="916" y="171" class="xs" font-weight="700">Planning</text>
 <text x="969" y="171" style="font-size:12.5px;fill:#1f2328">long-horizon, revised each fight</text>
 <text x="916" y="190" class="xs" font-weight="700">Decides</text>
@@ -166,8 +166,6 @@
 <text x="203" y="377" class="lab halo" text-anchor="middle">clicks</text>
 <line x1="414" y1="154" x2="437" y2="154" stroke="#2f6fbf" stroke-width="1.8" marker-end="url(#ab)"/>
 <line x1="622" y1="154" x2="645" y2="154" stroke="#cf6f12" stroke-width="1.8" marker-end="url(#ao)"/>
-<path d="M176,84 L738,84 L738,103" fill="none" stroke="#cf6f12" stroke-width="1.8" marker-end="url(#ao)"/>
-<text x="458" y="77" class="lab halo" text-anchor="middle" style="fill:#cf6f12">screenshot</text>
 <line x1="830" y1="138" x2="899" y2="138" stroke="#cf6f12" stroke-width="1.8" marker-end="url(#ao)"/>
 <text x="877" y="130" class="lab halo" text-anchor="middle">prompt</text>
 <line x1="900" y1="178" x2="831" y2="178" stroke="#cf6f12" stroke-width="1.8" marker-end="url(#ao)"/>
